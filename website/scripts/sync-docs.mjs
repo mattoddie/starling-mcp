@@ -194,7 +194,6 @@ for (const [file, slug] of pages) {
 mkdirSync(join(site, "src/assets"), { recursive: true });
 copyFileSync(join(repo, "docs/assets/logo.svg"), join(site, "src/assets/logo.svg"));
 mkdirSync(join(site, "public"), { recursive: true });
-// The site has its own favicon (a brass vault dial, to match the vault design), not the repo logo.
-copyFileSync(join(site, "src/favicon.svg"), join(site, "public/favicon.svg"));
+copyFileSync(join(repo, "docs/assets/logo.svg"), join(site, "public/favicon.svg"));
 
 console.log(`sync-docs: wrote ${pages.size} pages to ${relative(site, out)}`);
