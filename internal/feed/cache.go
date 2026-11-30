@@ -27,23 +27,37 @@ type Fetcher interface {
 type key struct{ account, category string }
 
 type entry struct {
-	days     map[string]time.Time // UK day (2006-01-02) -> when it was fetched
-	items    map[string]starling.FeedItem
-	lastUsed time.Time
-	seq      uint64
+	days  map[string]time.Time // UK day (2006-01-02) -> when it was fetched
+	items map[string]starling.FeedItem
+	seq   uint64 // last use; lowest is evicted first
+	pins  int    // active Items calls; pinned entries are not evicted
+}
+
+// flight is one in-flight upstream fetch of a run of days.
+type flight struct {
+	done chan struct{}
+	err  error // set before done is closed
+}
+
+type flightKey struct {
+	k   key
+	day string
 }
 
 // Cache holds feed items per (account, category). It is safe for concurrent
-// use; fetches are serialised so concurrent callers never fetch the same day twice.
+// use. The mutex only guards the maps; upstream fetches run unlocked, and
+// concurrent calls needing the same day wait for the one fetch in flight, so
+// each day is fetched once.
 type Cache struct {
 	ttl      time.Duration
 	maxItems int
 	now      func() time.Time
 	loc      *time.Location
 
-	mu      sync.Mutex
-	seq     uint64
-	entries map[key]*entry
+	mu       sync.Mutex
+	seq      uint64
+	entries  map[key]*entry
+	inflight map[flightKey]*flight
 }
 
 // New returns a Cache whose days expire after ttl and which holds at most
@@ -54,12 +68,18 @@ func New(ttl time.Duration, maxItems int) *Cache {
 	}
 	loc, err := time.LoadLocation("Europe/London")
 	if err != nil {
-		loc = time.UTC
+		panic("feed: Europe/London unavailable: " + err.Error()) // time/tzdata is embedded
 	}
-	return &Cache{ttl: ttl, maxItems: maxItems, now: time.Now, loc: loc, entries: map[key]*entry{}}
+	return &Cache{ttl: ttl, maxItems: maxItems, now: time.Now, loc: loc,
+		entries: map[key]*entry{}, inflight: map[flightKey]*flight{}}
 }
 
 const dayLayout = "2006-01-02"
+
+type run struct {
+	from, to time.Time // [from, to)
+	fl       *flight
+}
 
 // Items returns the items with TransactionTime in [from, to), fetching only the
 // UK days that are missing or expired, sorted by TransactionTime then UID.
@@ -67,58 +87,53 @@ func (c *Cache) Items(ctx context.Context, f Fetcher, accountUID, categoryUID st
 	if !to.After(from) {
 		return nil, nil
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	now := c.now()
 	k := key{accountUID, categoryUID}
-	e := c.entries[k]
-	if e == nil {
-		e = &entry{days: map[string]time.Time{}, items: map[string]starling.FeedItem{}}
-		c.entries[k] = e
-	}
-	c.seq++
-	e.seq, e.lastUsed = c.seq, now
+
+	c.mu.Lock()
+	c.entryLocked(k).pins++
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.entryLocked(k).pins--
+		c.evictLocked(k)
+		c.mu.Unlock()
+	}()
 
 	// Days covered by [from, to), as UK-local midnights.
 	first := c.dayStart(from)
 	last := c.dayStart(to.Add(-time.Nanosecond))
-	var runs [][2]time.Time // contiguous missing/expired runs, [start, end)
-	for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
-		if !c.stale(e, d, now) {
-			continue
+
+	for {
+		own, wait := c.plan(k, first, last)
+		var retry bool
+		for i, r := range own {
+			got, err := f.Feed(ctx, accountUID, categoryUID, r.from, r.to)
+			c.commit(k, r, got, err)
+			if err != nil {
+				for _, rest := range own[i+1:] { // release the runs we will not fetch
+					c.commit(k, rest, nil, err)
+				}
+				return nil, err
+			}
 		}
-		next := d.AddDate(0, 0, 1)
-		if n := len(runs); n > 0 && runs[n-1][1].Equal(d) {
-			runs[n-1][1] = next
-		} else {
-			runs = append(runs, [2]time.Time{d, next})
+		for _, fl := range wait {
+			select {
+			case <-fl.done:
+				if fl.err != nil {
+					retry = true // the fetcher's call failed: try the day ourselves
+				}
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if !retry {
+			break
 		}
 	}
 
-	for _, r := range runs {
-		got, err := f.Feed(ctx, accountUID, categoryUID, r[0], r[1])
-		if err != nil {
-			return nil, err
-		}
-		// Replace the run: drop what we hold inside it (a pending item may have
-		// changed or gone), then merge by UID keeping the latest UpdatedAt.
-		for uid, it := range e.items {
-			if !it.TransactionTime.Before(r[0]) && it.TransactionTime.Before(r[1]) {
-				delete(e.items, uid)
-			}
-		}
-		for _, it := range got {
-			if old, ok := e.items[it.UID]; ok && old.UpdatedAt.After(it.UpdatedAt) {
-				continue
-			}
-			e.items[it.UID] = it
-		}
-		for d := r[0]; d.Before(r[1]); d = d.AddDate(0, 0, 1) {
-			e.days[d.Format(dayLayout)] = now
-		}
-	}
-
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.entryLocked(k)
 	var out []starling.FeedItem
 	for _, it := range e.items {
 		if !it.TransactionTime.Before(from) && it.TransactionTime.Before(to) {
@@ -131,9 +146,82 @@ func (c *Cache) Items(ctx context.Context, f Fetcher, accountUID, categoryUID st
 		}
 		return out[i].UID < out[j].UID
 	})
-
-	c.evict(k)
 	return out, nil
+}
+
+// plan finds the stale days in [first, last]. Contiguous stale days nobody is
+// fetching become runs this call owns (with in-flight markers registered);
+// stale days already in flight are returned to wait on.
+func (c *Cache) plan(k key, first, last time.Time) (own []run, wait []*flight) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.now()
+	e := c.entryLocked(k)
+	seen := map[*flight]bool{}
+	for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
+		if !c.stale(e, d, now) {
+			continue
+		}
+		fk := flightKey{k, d.Format(dayLayout)}
+		if fl, ok := c.inflight[fk]; ok {
+			if !seen[fl] {
+				seen[fl] = true
+				wait = append(wait, fl)
+			}
+			continue
+		}
+		next := d.AddDate(0, 0, 1)
+		if n := len(own); n > 0 && own[n-1].to.Equal(d) {
+			own[n-1].to = next
+			c.inflight[fk] = own[n-1].fl
+		} else {
+			fl := &flight{done: make(chan struct{})}
+			own = append(own, run{d, next, fl})
+			c.inflight[fk] = fl
+		}
+	}
+	return own, wait
+}
+
+// commit stores a fetched run (or its failure), clears its in-flight markers
+// and wakes any waiters.
+func (c *Cache) commit(k key, r run, got []starling.FeedItem, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err == nil {
+		e := c.entryLocked(k)
+		// Replace the run: drop what we hold inside it (a pending item may have
+		// changed or gone), then add what the fetch returned.
+		for uid, it := range e.items {
+			if !it.TransactionTime.Before(r.from) && it.TransactionTime.Before(r.to) {
+				delete(e.items, uid)
+			}
+		}
+		for _, it := range got {
+			e.items[it.UID] = it
+		}
+		now := c.now()
+		for d := r.from; d.Before(r.to); d = d.AddDate(0, 0, 1) {
+			e.days[d.Format(dayLayout)] = now
+		}
+	}
+	for d := r.from; d.Before(r.to); d = d.AddDate(0, 0, 1) {
+		delete(c.inflight, flightKey{k, d.Format(dayLayout)})
+	}
+	r.fl.err = err
+	close(r.fl.done)
+}
+
+// entryLocked returns k's entry, creating it, and marks it most recently used.
+func (c *Cache) entryLocked(k key) *entry {
+	e := c.entries[k]
+	if e == nil {
+		e = &entry{days: map[string]time.Time{}, items: map[string]starling.FeedItem{}}
+		c.entries[k] = e
+	}
+	c.seq++
+	e.seq = c.seq
+	return e
 }
 
 func (c *Cache) dayStart(t time.Time) time.Time {
@@ -154,8 +242,8 @@ func (c *Cache) stale(e *entry, day, now time.Time) bool {
 	return recent && age > c.ttl/5
 }
 
-// evict drops least recently used entries (never keep) while over maxItems.
-func (c *Cache) evict(keep key) {
+// evictLocked drops least recently used unpinned entries (never keep) while over maxItems.
+func (c *Cache) evictLocked(keep key) {
 	for {
 		total := 0
 		for _, e := range c.entries {
@@ -166,7 +254,7 @@ func (c *Cache) evict(keep key) {
 		}
 		var victim *key
 		for k, e := range c.entries {
-			if k == keep {
+			if k == keep || e.pins > 0 {
 				continue
 			}
 			if victim == nil || e.seq < c.entries[*victim].seq {
