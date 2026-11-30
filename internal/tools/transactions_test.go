@@ -133,8 +133,8 @@ func TestListTransactionsFilters(t *testing.T) {
 // cmpMoney compares two amounts such as "£1,234.56" by size.
 func cmpMoney(t *testing.T, a, b string) int {
 	t.Helper()
-	x, err1 := parseAmount("a", strings.TrimPrefix(a, "-"))
-	y, err2 := parseAmount("b", strings.TrimPrefix(b, "-"))
+	x, _, err1 := parseAmount("a", strings.TrimPrefix(a, "-"))
+	y, _, err2 := parseAmount("b", strings.TrimPrefix(b, "-"))
 	if err1 != nil || err2 != nil {
 		t.Fatal(a, b, err1, err2)
 	}
@@ -184,12 +184,12 @@ func TestListTransactionsFieldsAndErrors(t *testing.T) {
 		`{"min_amount":"abc"}`:                  "min_amount",
 		`{"max_amount":"-5"}`:                   "max_amount",
 		`{"min_amount":"20","max_amount":"10"}`: "larger",
-		`{"direction":"sideways"}`:              "direction",
-		`{"fields":["nope"]}`:                   "unknown field",
-		`{"period":"whenever"}`:                 "",
-		`{"limit":-1}`:                          "negative",
-		`{"account":"nonexistent"}`:             "no account",
-		`{"period":"2010-01-01..2020-01-01"}`:   "6 years",
+		`{"class":"bogus"}`:                     "class", `{"status":"bogus"}`: "status", `{"min_amount":"€5"}`: "GBP", `{"direction":"sideways"}`: "direction",
+		`{"fields":["nope"]}`:                 "unknown field",
+		`{"period":"whenever"}`:               "",
+		`{"limit":-1}`:                        "negative",
+		`{"account":"nonexistent"}`:           "no account",
+		`{"period":"2010-01-01..2020-01-01"}`: "6 years",
 	} {
 		var a map[string]any
 		_ = json.Unmarshal([]byte(args), &a)
@@ -202,12 +202,12 @@ func TestListTransactionsFieldsAndErrors(t *testing.T) {
 
 func TestParseAmount(t *testing.T) {
 	for in, want := range map[string]int64{"12.5": 1250, "£12.50": 1250, " €3 ": 300, "1,234.5": 123450, "0.05": 5, "7": 700} {
-		if got, err := parseAmount("x", in); err != nil || got != want {
+		if got, _, err := parseAmount("x", in); err != nil || got != want {
 			t.Errorf("%q: %d %v", in, got, err)
 		}
 	}
-	for _, in := range []string{"abc", "", "-1", "1.234", "£", "1.2.3", "12 pounds"} {
-		if _, err := parseAmount("x", in); err == nil {
+	for _, in := range []string{"abc", "", "-1", "1.234", "£", "1.2.3", "12 pounds", "1,2", "12,34", "1,23,456"} {
+		if _, _, err := parseAmount("x", in); err == nil {
 			t.Errorf("%q accepted", in)
 		}
 	}
@@ -318,5 +318,130 @@ func TestExportTransactions(t *testing.T) {
 	}
 	if len(out.CSV) > maxExportBytes || !strings.HasSuffix(out.CSV, "\n") || !strings.Contains(out.Note, "truncated") {
 		t.Errorf("truncation: %d bytes, note %q", len(out.CSV), out.Note)
+	}
+}
+
+func singleHolder(t *testing.T, f starlingtest.Fixture) (*Holders, *starlingtest.Server) {
+	t.Helper()
+	srv := starlingtest.New(t, f)
+	return NewHolders(config.Starling{APIURL: srv.URL, Timeout: time.Second, CacheTTL: time.Minute,
+		Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}}), srv
+}
+
+func TestExportUsesUKDays(t *testing.T) {
+	p := synth.Generate(1, synth.Personal, synthFrom, synthTo)
+	f := fixtureFrom(p, "INDIVIDUAL", "010203", "04050607", "account:read")
+	f.Export = "Date,Counter Party\n"
+	h, srv := singleHolder(t, f)
+	session := connect(t, NewServer(h, config.AllTools(), nil))
+	for period, want := range map[string]string{"2026-06": "end=2026-06-30&start=2026-06-01", "2026-01": "end=2026-01-31&start=2026-01-01"} {
+		if text, isErr := callTool(t, session, "starling_export_transactions", map[string]any{"period": period}); isErr {
+			t.Fatal(text)
+		}
+		var found bool
+		for _, r := range srv.Requests() {
+			found = found || strings.Contains(r, "feed-export") && strings.Contains(r, want)
+		}
+		if !found {
+			t.Errorf("%s: no request with %s in %v", period, want, srv.Requests())
+		}
+	}
+}
+
+func TestExportRedactsToken(t *testing.T) {
+	p := synth.Generate(1, synth.Personal, synthFrom, synthTo)
+	f := fixtureFrom(p, "INDIVIDUAL", "010203", "04050607", "account:read")
+	f.Export = "Date,Note\n2026-06-01,personal-token-0123456789\n"
+	h, _ := singleHolder(t, f)
+	text, _ := callTool(t, connect(t, NewServer(h, config.AllTools(), nil)), "starling_export_transactions", map[string]any{"period": "2026-06"})
+	if strings.Contains(text, "personal-token-0123456789") {
+		t.Errorf("token leaked: %s", text)
+	}
+}
+
+func TestGetTransactionRejectsBadUIDs(t *testing.T) {
+	p := synth.Generate(1, synth.Personal, synthFrom, synthTo)
+	h, srv := singleHolder(t, fixtureFrom(p, "INDIVIDUAL", "010203", "04050607", "account:read"))
+	text, isErr := callTool(t, connect(t, NewServer(h, config.AllTools(), nil)), "starling_get_transaction",
+		map[string]any{"account": p.Accounts[0].UID, "category_uid": p.Accounts[0].DefaultCategory, "feed_item_uid": "x/mastercard"})
+	if !isErr || !strings.Contains(text, "invalid identifier") {
+		t.Errorf("%v %s", isErr, text)
+	}
+	for _, r := range srv.Requests() {
+		if strings.Contains(r, "x/mastercard") {
+			t.Errorf("request sent: %s", r)
+		}
+	}
+}
+
+func TestIgnoredRowsAreHiddenByDefault(t *testing.T) {
+	h, _ := testHolders(t, false)
+	args := func(extra map[string]any) map[string]any {
+		a := map[string]any{"period": "2025-12-01..2026-11-29", "limit": 1000}
+		for k, v := range extra {
+			a[k] = v
+		}
+		return a
+	}
+	for _, r := range listTxnsWith(t, h, args(nil)).Items {
+		if r.Class == "ignored" {
+			t.Fatalf("ignored row listed: %+v", r)
+		}
+	}
+	ign := listTxnsWith(t, h, args(map[string]any{"class": "ignored"}))
+	if ign.Total == 0 {
+		t.Fatal("no ignored rows in the synthetic year")
+	}
+	st := ign.Items[0].Status
+	if got := listTxnsWith(t, h, args(map[string]any{"status": st})); got.Total == 0 {
+		t.Errorf("status %s hides its rows", st)
+	}
+}
+
+func TestCounterpartyMatchIgnoresPunctuationAndCase(t *testing.T) {
+	h, _ := testHolders(t, false)
+	all := listTxnsWith(t, h, map[string]any{"period": "2026-06", "limit": 1000})
+	var name string
+	for _, r := range all.Items {
+		if strings.ContainsAny(r.Counterparty, " .'") {
+			name = r.Counterparty
+			break
+		}
+	}
+	if name == "" {
+		t.Skip("no multi-word counterparty")
+	}
+	q := strings.ToLower(strings.ReplaceAll(name, " ", "  "))
+	q = strings.NewReplacer(".", "", "'", "").Replace(q)
+	if got := listTxnsWith(t, h, map[string]any{"period": "2026-06", "counterparty": q}); got.Total == 0 {
+		t.Errorf("%q did not match %q", q, name)
+	}
+}
+
+func TestEURAccount(t *testing.T) {
+	p := synth.Generate(1, synth.Personal, synthFrom, synthTo)
+	f := fixtureFrom(p, "INDIVIDUAL", "010203", "04050607", "account:read")
+	eur := func(m starling.Money) starling.Money { m.Currency = "EUR"; return m }
+	for i := range f.Accounts {
+		f.Accounts[i].Currency = "EUR"
+	}
+	for k, items := range f.Feed {
+		cp := append([]starling.FeedItem(nil), items...)
+		for i := range cp {
+			cp[i].Amount, cp[i].SourceAmount, cp[i].TotalFees = eur(cp[i].Amount), eur(cp[i].SourceAmount), eur(cp[i].TotalFees)
+		}
+		f.Feed[k] = cp
+	}
+	h, _ := singleHolder(t, f)
+	all := listTxnsWith(t, h, map[string]any{"period": "2026-06", "limit": 1000})
+	if all.Total == 0 || !strings.HasPrefix(strings.TrimPrefix(all.Items[0].Amount, "-"), "€") {
+		t.Fatalf("EUR money output: %+v", all.Items)
+	}
+	if got := listTxnsWith(t, h, map[string]any{"period": "2026-06", "min_amount": "€12.50", "limit": 1000}); got.Total == 0 || got.Total >= all.Total {
+		t.Errorf("€12.50 filter: %d of %d", got.Total, all.Total)
+	}
+	text, isErr := callTool(t, connect(t, NewServer(h, config.AllTools(), nil)), "starling_list_transactions", map[string]any{"period": "2026-06", "min_amount": "£12.50"})
+	if !isErr || !strings.Contains(text, "EUR") {
+		t.Errorf("£12.50 on a EUR account: %v %s", isErr, text)
 	}
 }

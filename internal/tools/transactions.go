@@ -21,26 +21,39 @@ const (
 	defaultPeriod   = "last-30-days"
 )
 
-var amountRe = regexp.MustCompile(`^(\d+)(?:\.(\d{1,2}))?$`)
+var amountRe = regexp.MustCompile(`^(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?$`)
+
+var currencyOfSymbol = map[string]string{"£": "GBP", "€": "EUR"}
+
+var (
+	txnClasses  = []string{"spending", "income", "internal", "owner_pay", "refund", "ignored"}
+	txnStatuses = []string{"SETTLED", "PENDING", "UPCOMING", "UPCOMING_CANCELLED", "DECLINED", "REVERSED", "ACCOUNT_CHECK", "RETRYING", "REFUNDED"}
+)
 
 // parseAmount reads a decimal amount in the account currency ("12.5", "£12.50",
-// "1,234") into minor units. Negative amounts and anything else are refused:
-// amounts are compared by size, and direction has its own filter.
-func parseAmount(name, s string) (int64, error) {
+// "1,234.50") into minor units, and the currency its symbol names ("" when it
+// has none). Commas are accepted only as thousands separators. Negative amounts
+// and anything else are refused: amounts are compared by size, and direction
+// has its own filter.
+func parseAmount(name, s string) (int64, string, error) {
 	t := strings.TrimSpace(s)
-	t = strings.TrimLeft(t, "£€$")
-	t = strings.ReplaceAll(strings.TrimSpace(t), ",", "")
+	cur := ""
+	for sym, c := range currencyOfSymbol {
+		if strings.HasPrefix(t, sym) {
+			t, cur = strings.TrimSpace(strings.TrimPrefix(t, sym)), c
+		}
+	}
 	m := amountRe.FindStringSubmatch(t)
 	if m == nil {
-		return 0, fmt.Errorf("%s %q is not an amount: use a positive decimal such as 12.5 or £12.50", name, s)
+		return 0, "", fmt.Errorf("%s %q is not an amount: use a positive decimal such as 12.5 or £12.50", name, s)
 	}
-	whole, err := strconv.ParseInt(m[1], 10, 64)
+	whole, err := strconv.ParseInt(strings.ReplaceAll(m[1], ",", ""), 10, 64)
 	if err != nil || whole > 1<<50 {
-		return 0, fmt.Errorf("%s %q is too large", name, s)
+		return 0, "", fmt.Errorf("%s %q is too large", name, s)
 	}
 	frac := m[2] + strings.Repeat("0", 2-len(m[2]))
 	f, _ := strconv.ParseInt(frac, 10, 64)
-	return whole*100 + f, nil
+	return whole*100 + f, cur, nil
 }
 
 type listTxnsIn struct {
@@ -89,22 +102,42 @@ type txnFilter struct {
 	min, max int64
 	hasMin   bool
 	hasMax   bool
+	cp       string // normalised counterparty filter
 }
 
-func newTxnFilter(in listTxnsIn) (*txnFilter, error) {
-	f := &txnFilter{in: in}
+func newTxnFilter(in listTxnsIn, currencies map[string]bool) (*txnFilter, error) {
+	f := &txnFilter{in: in, cp: ledger.NormName(in.Counterparty)}
+	amount := func(name, v string) (int64, error) {
+		n, cur, err := parseAmount(name, v)
+		if err != nil {
+			return 0, err
+		}
+		if cur != "" && (len(currencies) != 1 || !currencies[cur]) {
+			return 0, fmt.Errorf("%s %q is in %s but the account currency is %s: give the amount without a symbol or with the right one", name, v, cur, strings.Join(sortedKeys(currencies), ", "))
+		}
+		return n, nil
+	}
 	var err error
 	if in.MinAmount != "" {
-		if f.min, err = parseAmount("min_amount", in.MinAmount); err != nil {
+		if f.min, err = amount("min_amount", in.MinAmount); err != nil {
 			return nil, err
 		}
 		f.hasMin = true
 	}
 	if in.MaxAmount != "" {
-		if f.max, err = parseAmount("max_amount", in.MaxAmount); err != nil {
+		if f.max, err = amount("max_amount", in.MaxAmount); err != nil {
 			return nil, err
 		}
 		f.hasMax = true
+	}
+	if in.Counterparty != "" && f.cp == "" {
+		return nil, errors.New("counterparty needs letters or digits")
+	}
+	if in.Class != "" && !contains(txnClasses, strings.ToLower(in.Class)) {
+		return nil, fmt.Errorf("class %q is not one of %s", in.Class, strings.Join(txnClasses, ", "))
+	}
+	if in.Status != "" && !contains(txnStatuses, strings.ToUpper(in.Status)) {
+		return nil, fmt.Errorf("status %q is not one of %s", in.Status, strings.Join(txnStatuses, ", "))
 	}
 	if f.hasMin && f.hasMax && f.min > f.max {
 		return nil, errors.New("min_amount is larger than max_amount")
@@ -121,11 +154,15 @@ func (f *txnFilter) match(t ledger.Txn) bool {
 	if abs < 0 {
 		abs = -abs
 	}
+	// Ignored rows (declined, upcoming, reversed...) are left out unless asked for.
+	if t.Class == ledger.Ignored && !strings.EqualFold(in.Class, "ignored") && in.Status == "" {
+		return false
+	}
 	switch {
 	case in.Direction != "" && !strings.EqualFold(t.Direction, in.Direction),
 		in.Status != "" && !strings.EqualFold(t.Status, in.Status),
 		in.Category != "" && !strings.EqualFold(analysis.CategoryLabel(t.SpendingCategory), in.Category) && !strings.EqualFold(t.SpendingCategory, in.Category),
-		in.Counterparty != "" && !strings.Contains(strings.ToLower(t.CounterPartyName), strings.ToLower(in.Counterparty)),
+		f.cp != "" && !strings.Contains(ledger.NormName(t.CounterPartyName), f.cp),
 		f.hasMin && abs < f.min,
 		f.hasMax && abs > f.max,
 		in.Space != "" && !strings.EqualFold(t.Space, in.Space),
@@ -135,6 +172,15 @@ func (f *txnFilter) match(t ledger.Txn) bool {
 		return false
 	}
 	return true
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func selectFields(row map[string]any, fields []string) map[string]any {
@@ -154,12 +200,8 @@ func (c *Context) period(s string) (analysis.Period, error) {
 
 func registerTransactions(c *Context) {
 	add(c, Def{Toolset: "transactions", Name: "starling_list_transactions", Title: "Starling transactions", Idempotent: true, Gate: Read,
-		Description: "Lists transactions of a holder's accounts (main account and spending spaces) for a period, newest first, with filters. Each row has its class (spending, income, internal, owner_pay, refund or ignored) and the reason for it, which explain what totals count. Output is {total, returned, items}; page with limit and offset. Amounts are in the account currency; amount filters compare size, not sign."},
+		Description: "Lists transactions of a holder's accounts (main account and spending spaces) for a period, newest first, with filters. Each row has its class (spending, income, internal, owner_pay, refund or ignored) and the reason for it, which explain what totals count. Rows classed ignored (declined, upcoming, reversed and the like) are left out unless class is ignored or a status is given. Output is {total, returned, items}; page with limit and offset. Amounts are in the account currency; amount filters compare size, not sign."},
 		func(ctx context.Context, in listTxnsIn) (any, error) {
-			f, err := newTxnFilter(in)
-			if err != nil {
-				return nil, err
-			}
 			for _, name := range in.Fields {
 				if !contains(txnFields, name) {
 					return nil, fmt.Errorf("unknown field %q: fields are %s", name, strings.Join(txnFields, ", "))
@@ -180,6 +222,18 @@ func registerTransactions(c *Context) {
 				return nil, err
 			}
 			h, err := c.Holders.Get(in.Holder)
+			if err != nil {
+				return nil, err
+			}
+			accts, err := h.Select(ctx, in.Account)
+			if err != nil {
+				return nil, err
+			}
+			currencies := map[string]bool{}
+			for _, a := range accts {
+				currencies[a.Currency] = true
+			}
+			f, err := newTxnFilter(in, currencies)
 			if err != nil {
 				return nil, err
 			}
@@ -323,6 +377,7 @@ func registerTransactions(c *Context) {
 				return nil, err
 			}
 			out := map[string]any{"holder": h.Name, "account": accts[0].Name, "period": p.Label}
+			csv = h.all.Redact(csv)
 			if len(csv) > maxExportBytes {
 				cut := csv[:maxExportBytes]
 				if i := strings.LastIndexByte(cut, '\n'); i > 0 {

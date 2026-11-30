@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"regexp"
 	"time"
+	_ "time/tzdata" // Europe/London must resolve in minimal containers
 )
 
 const (
@@ -14,8 +16,31 @@ const (
 	feedChunkDays = 364
 )
 
-func ts(t time.Time) string   { return t.UTC().Format(timestampFmt) }
-func date(t time.Time) string { return t.UTC().Format(dateFmt) }
+func ts(t time.Time) string { return t.UTC().Format(timestampFmt) }
+
+// date formats the UK calendar day of t: the API's date parameters are UK days,
+// and a London midnight in summer is the previous day in UTC.
+func date(t time.Time) string { return t.In(london).Format(dateFmt) }
+
+var london = func() *time.Location {
+	l, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		panic("starling: Europe/London unavailable: " + err.Error())
+	}
+	return l
+}()
+
+var uidRe = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+
+// checkUIDs refuses an identifier that could change the path it is put in.
+func checkUIDs(uids ...string) error {
+	for _, u := range uids {
+		if !uidRe.MatchString(u) {
+			return fmt.Errorf("invalid identifier %q: UIDs are letters, digits and hyphens, at most 64", u)
+		}
+	}
+	return nil
+}
 
 // wireDate decodes the API's "date" fields (2024-01-31); empty is the zero time.
 type wireDate string
@@ -86,6 +111,9 @@ func (c *Client) Accounts(ctx context.Context) ([]Account, error) {
 
 // Balance returns an account's balances.
 func (c *Client) Balance(ctx context.Context, accountUID string) (Balance, error) {
+	if err := checkUIDs(accountUID); err != nil {
+		return Balance{}, err
+	}
 	var w struct {
 		Cleared      Money `json:"clearedBalance"`
 		Effective    Money `json:"effectiveBalance"`
@@ -101,6 +129,9 @@ func (c *Client) Balance(ctx context.Context, accountUID string) (Balance, error
 
 // Identifiers returns an account's number, sort code, IBAN and BIC.
 func (c *Client) Identifiers(ctx context.Context, accountUID string) (Identifiers, error) {
+	if err := checkUIDs(accountUID); err != nil {
+		return Identifiers{}, err
+	}
 	var w struct {
 		AccountIdentifier string `json:"accountIdentifier"`
 		BankIdentifier    string `json:"bankIdentifier"`
@@ -115,6 +146,9 @@ func (c *Client) Identifiers(ctx context.Context, accountUID string) (Identifier
 
 // Spaces lists an account's savings goals and spending spaces.
 func (c *Client) Spaces(ctx context.Context, accountUID string) ([]Space, error) {
+	if err := checkUIDs(accountUID); err != nil {
+		return nil, err
+	}
 	var w struct {
 		SavingsGoals []struct {
 			UID             string `json:"savingsGoalUid"`
@@ -189,6 +223,9 @@ func feedPath(accountUID, categoryUID string) string {
 // are fetched in chunks of 364 days and de-duplicated by UID, keeping the
 // most recently updated copy.
 func (c *Client) Feed(ctx context.Context, accountUID, categoryUID string, from, to time.Time) ([]FeedItem, error) {
+	if err := checkUIDs(accountUID, categoryUID); err != nil {
+		return nil, err
+	}
 	var out []FeedItem
 	index := map[string]int{}
 	for start := from.UTC(); start.Before(to); {
@@ -221,6 +258,9 @@ func (c *Client) Feed(ctx context.Context, accountUID, categoryUID string, from,
 
 // FeedItem returns one feed item.
 func (c *Client) FeedItem(ctx context.Context, accountUID, categoryUID, itemUID string) (FeedItem, error) {
+	if err := checkUIDs(accountUID, categoryUID, itemUID); err != nil {
+		return FeedItem{}, err
+	}
 	var w wireFeedItem
 	if err := c.Get(ctx, feedPath(accountUID, categoryUID)+"/"+itemUID, nil, &w); err != nil {
 		return FeedItem{}, err
@@ -230,6 +270,9 @@ func (c *Client) FeedItem(ctx context.Context, accountUID, categoryUID, itemUID 
 
 // MastercardDetails returns the card-payment details of a feed item as the API sent them.
 func (c *Client) MastercardDetails(ctx context.Context, accountUID, categoryUID, itemUID string) (map[string]any, error) {
+	if err := checkUIDs(accountUID, categoryUID, itemUID); err != nil {
+		return nil, err
+	}
 	var out map[string]any
 	err := c.Get(ctx, feedPath(accountUID, categoryUID)+"/"+itemUID+"/mastercard", nil, &out)
 	return out, err
@@ -237,6 +280,9 @@ func (c *Client) MastercardDetails(ctx context.Context, accountUID, categoryUID,
 
 // Attachments lists a feed item's attachments as the API sent them.
 func (c *Client) Attachments(ctx context.Context, accountUID, categoryUID, itemUID string) ([]map[string]any, error) {
+	if err := checkUIDs(accountUID, categoryUID, itemUID); err != nil {
+		return nil, err
+	}
 	var w struct {
 		Items []map[string]any `json:"feedItemAttachments"`
 	}
@@ -246,6 +292,9 @@ func (c *Client) Attachments(ctx context.Context, accountUID, categoryUID, itemU
 
 // FeedExport returns the account's statement as CSV for the UTC days from from to to.
 func (c *Client) FeedExport(ctx context.Context, accountUID string, from, to time.Time) (string, error) {
+	if err := checkUIDs(accountUID); err != nil {
+		return "", err
+	}
 	q := url.Values{"start": {date(from)}, "end": {date(to)}}
 	b, _, err := c.GetRaw(ctx, apiPrefix+"/accounts/"+accountUID+"/feed-export", q, "text/csv")
 	return string(b), err
@@ -253,6 +302,9 @@ func (c *Client) FeedExport(ctx context.Context, accountUID string, from, to tim
 
 // Mandates lists an account's direct debit mandates.
 func (c *Client) Mandates(ctx context.Context, accountUID string) ([]Mandate, error) {
+	if err := checkUIDs(accountUID); err != nil {
+		return nil, err
+	}
 	var w struct {
 		Mandates []struct {
 			UID         string    `json:"uid"`
@@ -286,6 +338,9 @@ func (c *Client) Mandates(ctx context.Context, accountUID string) ([]Mandate, er
 
 // MandatePayments lists a mandate's payments made on or after since.
 func (c *Client) MandatePayments(ctx context.Context, mandateUID string, since time.Time) ([]MandatePayment, error) {
+	if err := checkUIDs(mandateUID); err != nil {
+		return nil, err
+	}
 	var w struct {
 		Payments []struct {
 			Amount    Money     `json:"paymentAmount"`
@@ -309,6 +364,9 @@ func standingOrdersPath(accountUID, categoryUID string) string {
 
 // StandingOrders lists the standing orders of an account's category.
 func (c *Client) StandingOrders(ctx context.Context, accountUID, categoryUID string) ([]StandingOrder, error) {
+	if err := checkUIDs(accountUID, categoryUID); err != nil {
+		return nil, err
+	}
 	var w struct {
 		StandingOrders []struct {
 			UID         string   `json:"paymentOrderUid"`
@@ -334,6 +392,9 @@ func (c *Client) StandingOrders(ctx context.Context, accountUID, categoryUID str
 
 // StandingOrderUpcoming returns the next count (1 to 100) payment dates of a standing order.
 func (c *Client) StandingOrderUpcoming(ctx context.Context, accountUID, categoryUID, orderUID string, count int) ([]time.Time, error) {
+	if err := checkUIDs(accountUID, categoryUID, orderUID); err != nil {
+		return nil, err
+	}
 	var w struct {
 		Dates []wireDate `json:"nextPaymentDates"`
 	}
@@ -381,6 +442,9 @@ func (c *Client) Payees(ctx context.Context) ([]Payee, error) {
 // PayeePayments lists payments to a payee's account made on or after since.
 // Only the fields the endpoint provides are set on each FeedItem.
 func (c *Client) PayeePayments(ctx context.Context, payeeUID, accountUID string, since time.Time) ([]FeedItem, error) {
+	if err := checkUIDs(payeeUID, accountUID); err != nil {
+		return nil, err
+	}
 	var w struct {
 		Payments []struct {
 			UID              string    `json:"paymentUid"`
@@ -409,6 +473,9 @@ func (c *Client) PayeePayments(ctx context.Context, payeeUID, accountUID string,
 
 // ScheduledPayments lists scheduled payments to a payee's account.
 func (c *Client) ScheduledPayments(ctx context.Context, payeeUID, accountUID string) ([]ScheduledPayment, error) {
+	if err := checkUIDs(payeeUID, accountUID); err != nil {
+		return nil, err
+	}
 	var w struct {
 		Scheduled []struct {
 			PayeeUID   string          `json:"payeeUid"`

@@ -63,7 +63,7 @@
     },
     {
       "name": "starling_list_transactions",
-      "description": "Lists transactions of a holder's accounts (main account and spending spaces) for a period, newest first, with filters. Each row has its class (spending, income, internal, owner_pay, refund or ignored) and the reason for it, which explain what totals count. Output is {total, returned, items}; page with limit and offset. Amounts are in the account currency; amount filters compare size, not sign."
+      "description": "Lists transactions of a holder's accounts (main account and spending spaces) for a period, newest first, with filters. Each row has its class (spending, income, internal, owner_pay, refund or ignored) and the reason for it, which explain what totals count. Rows classed ignored (declined, upcoming, reversed and the like) are left out unless class is ignored or a status is given. Output is {total, returned, items}; page with limit and offset. Amounts are in the account currency; amount filters compare size, not sign."
     }
   ],
   "tools_generated": true,

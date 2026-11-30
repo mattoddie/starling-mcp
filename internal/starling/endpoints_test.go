@@ -270,3 +270,46 @@ func TestFeedWindowOverAYearIsRefusedByTheMock(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+func TestDateParamsUseUKCalendarDay(t *testing.T) {
+	srv := starlingtest.New(t, fixture())
+	c := newClient(srv.URL)
+	// 1 June and 30 June are London midnights, 23:00 the day before in UTC.
+	if _, err := c.FeedExport(context.Background(), acct, at("2026-05-31T23:00:00Z"), at("2026-06-29T23:00:00Z")); err != nil {
+		t.Fatal(err)
+	}
+	// In winter London midnight is UTC midnight.
+	if _, err := c.FeedExport(context.Background(), acct, at("2026-01-01T00:00:00Z"), at("2026-01-30T00:00:00Z")); err != nil {
+		t.Fatal(err)
+	}
+	reqs := srv.Requests()
+	if got := reqs[len(reqs)-2]; !strings.Contains(got, "start=2026-06-01") || !strings.Contains(got, "end=2026-06-30") {
+		t.Errorf("summer export: %s", got)
+	}
+	if got := reqs[len(reqs)-1]; !strings.Contains(got, "start=2026-01-01") || !strings.Contains(got, "end=2026-01-30") {
+		t.Errorf("winter export: %s", got)
+	}
+}
+
+func TestPathUIDsAreValidated(t *testing.T) {
+	srv := starlingtest.New(t, fixture())
+	c := newClient(srv.URL)
+	ctx := context.Background()
+	for _, bad := range []string{"x/mastercard", "a b", "", "..", "a?b", strings.Repeat("a", 65)} {
+		if _, err := c.FeedItem(ctx, acct, cat, bad); err == nil || !strings.Contains(err.Error(), "invalid identifier") {
+			t.Errorf("item %q: %v", bad, err)
+		}
+		if _, err := c.Balance(ctx, bad); err == nil {
+			t.Errorf("account %q accepted", bad)
+		}
+		if _, err := c.MastercardDetails(ctx, acct, bad, "item-1"); err == nil {
+			t.Errorf("category %q accepted", bad)
+		}
+	}
+	if n := len(srv.Requests()); n != 0 {
+		t.Errorf("%d requests were sent", n)
+	}
+	if _, err := c.FeedItem(ctx, acct, cat, "item-1"); err != nil {
+		t.Error(err)
+	}
+}
