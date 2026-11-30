@@ -140,3 +140,53 @@ func TestSameLastYear(t *testing.T) {
 		t.Errorf("tax year: %+v", got)
 	}
 }
+
+func TestAccountingYearYearEnds(t *testing.T) {
+	cases := []struct {
+		name     string
+		ye       config.MonthDay
+		now      time.Time
+		kw       string
+		from, to time.Time
+	}{
+		{"12-31 current", config.MonthDay{Month: 12, Day: 31}, now, "accounting-year", d(2026, 1, 1), d(2027, 1, 1)},
+		{"12-31 last", config.MonthDay{Month: 12, Day: 31}, now, "last-accounting-year", d(2025, 1, 1), d(2026, 1, 1)},
+		{"12-31 on year end", config.MonthDay{Month: 12, Day: 31}, d(2026, 12, 31), "accounting-year", d(2026, 1, 1), d(2027, 1, 1)},
+		{"12-31 day after", config.MonthDay{Month: 12, Day: 31}, d(2027, 1, 1), "accounting-year", d(2027, 1, 1), d(2028, 1, 1)},
+		{"02-29 current", config.MonthDay{Month: 2, Day: 29}, now, "accounting-year", d(2026, 3, 1), d(2027, 3, 1)},
+		{"02-29 last", config.MonthDay{Month: 2, Day: 29}, now, "last-accounting-year", d(2025, 3, 1), d(2026, 3, 1)},
+		{"02-29 leap on year end", config.MonthDay{Month: 2, Day: 29}, d(2028, 2, 29), "accounting-year", d(2027, 3, 1), d(2028, 3, 1)},
+		{"02-29 leap day after", config.MonthDay{Month: 2, Day: 29}, d(2028, 3, 1), "accounting-year", d(2028, 3, 1), d(2029, 3, 1)},
+		{"02-29 non-leap on 28 Feb", config.MonthDay{Month: 2, Day: 29}, d(2027, 2, 28), "accounting-year", d(2026, 3, 1), d(2027, 3, 1)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParsePeriod(tc.kw, tc.now, tc.ye)
+			if err != nil || !got.From.Equal(tc.from) || !got.To.Equal(tc.to) {
+				t.Errorf("got %+v %v, want [%v, %v)", got, err, tc.from, tc.to)
+			}
+		})
+	}
+}
+
+func TestSameLastYearLeapDay(t *testing.T) {
+	got := SameLastYear(Period{From: d(2024, 2, 29), To: d(2024, 3, 1)})
+	if !got.From.Equal(d(2023, 2, 28)) || !got.To.Equal(d(2023, 3, 1)) {
+		t.Errorf("single day: %+v", got)
+	}
+	got = SameLastYear(Period{From: d(2024, 2, 29), To: d(2024, 3, 10)})
+	if !got.From.Equal(d(2023, 2, 28)) || !got.To.Equal(d(2023, 3, 10)) {
+		t.Errorf("range: %+v", got)
+	}
+	got = SameLastYear(month(2024, 2))
+	if !got.From.Equal(d(2023, 2, 1)) || !got.To.Equal(d(2023, 3, 1)) {
+		t.Errorf("february: %+v", got)
+	}
+}
+
+func TestKeywordsCaseInsensitive(t *testing.T) {
+	got, err := ParsePeriod(" This-Month ", now, config.MonthDay{})
+	if err != nil || got.Label != "November 2026" {
+		t.Errorf("%+v %v", got, err)
+	}
+}

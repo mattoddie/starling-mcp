@@ -59,19 +59,19 @@ func calendarYear(y int) Period {
 // accountingYear returns the accounting year containing t, where yearEnd is
 // the last day of the year; the year runs from the day after it.
 func accountingYear(t time.Time, yearEnd config.MonthDay) Period {
-	t = t.In(london)
-	endFor := func(y int) time.Time { // exclusive end: day after yearEnd in year y
+	t = day(t.In(london).Year(), t.In(london).Month(), t.In(london).Day())
+	last := func(y int) time.Time { // last day of the accounting year ending in year y
 		d := yearEnd.Day
 		if yearEnd.Month == time.February && d == 29 && !isLeap(y) {
 			d = 28
 		}
-		return day(y, yearEnd.Month, d+1)
+		return day(y, yearEnd.Month, d)
 	}
-	to := endFor(t.Year())
-	if !t.Before(to) {
-		to = endFor(t.Year() + 1)
+	y := t.Year()
+	if t.After(last(y)) {
+		y++
 	}
-	return rangeOf(endFor(to.Year()-1), to)
+	return rangeOf(last(y-1).AddDate(0, 0, 1), last(y).AddDate(0, 0, 1))
 }
 
 func isLeap(y int) bool { return y%4 == 0 && (y%100 != 0 || y%400 == 0) }
@@ -117,11 +117,13 @@ func wholeMonths(from, to time.Time) int {
 // Previous returns the period of the same length immediately before p. It is
 // calendar-aware: the previous of a calendar month is the previous calendar
 // month, of a whole year (calendar, tax or accounting) the previous year, and
-// of any other range the same number of days immediately before it.
+// of any other range the same number of days immediately before it. A
+// month-aligned last-N-days range cannot be told from a calendar month, so it
+// is treated as one.
 func Previous(p Period) Period {
 	from, to := p.From.In(london), p.To.In(london)
 	if to.Equal(from.AddDate(1, 0, 0)) {
-		return rangeOf(from.AddDate(-1, 0, 0), from)
+		return rangeOf(yearBack(from), from)
 	}
 	if n := wholeMonths(from, to); n > 0 {
 		return rangeOf(day(from.Year(), from.Month()-time.Month(n), 1), from)
@@ -132,8 +134,19 @@ func Previous(p Period) Period {
 
 // SameLastYear returns p shifted back one calendar year.
 func SameLastYear(p Period) Period {
-	from, to := p.From.In(london).AddDate(-1, 0, 0), p.To.In(london).AddDate(-1, 0, 0)
+	from, to := yearBack(p.From.In(london)), yearBack(p.To.In(london))
+	if !to.After(from) {
+		to = from.AddDate(0, 0, 1)
+	}
 	return rangeOf(from, to)
+}
+
+// yearBack moves t back one calendar year, clamping 29 Feb to 28 Feb.
+func yearBack(t time.Time) time.Time {
+	if t.Month() == time.February && t.Day() == 29 {
+		return time.Date(t.Year()-1, time.February, 28, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), london)
+	}
+	return t.AddDate(-1, 0, 0)
 }
 
 // calendarDays counts whole UK days in [from, to), unaffected by DST.
@@ -153,7 +166,7 @@ func calendarDays(from, to time.Time) int {
 // "2010-11" is read as a month, not a tax year.
 func ParsePeriod(s string, now time.Time, yearEnd config.MonthDay) (Period, error) {
 	now = now.In(london)
-	s = strings.TrimSpace(s)
+	s = strings.ToLower(strings.TrimSpace(s))
 	today := day(now.Year(), now.Month(), now.Day())
 
 	switch s {
