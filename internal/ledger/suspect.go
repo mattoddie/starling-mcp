@@ -19,14 +19,14 @@ type Suspect struct {
 // name contains the holder's surname and first initial (or full name), seen at
 // least twice. They are likely accounts the user forgot to list.
 func SuspectOwn(txns []Txn, holderName string) []Suspect {
-	toks := strings.Fields(normName(holderName))
+	toks := strings.Fields(NormName(holderName))
 	if len(toks) == 0 {
 		return nil
 	}
 	first, sur := toks[0], toks[len(toks)-1]
 	full := strings.Join(toks, " ")
 	looksOwn := func(name string) bool {
-		n := normName(name)
+		n := NormName(name)
 		if n == "" {
 			return false
 		}
@@ -57,7 +57,7 @@ func SuspectOwn(txns []Txn, holderName string) []Suspect {
 		if !looksOwn(t.CounterPartyName) {
 			continue
 		}
-		k := key{normName(t.CounterPartyName), t.Amount.Currency}
+		k := key{NormName(t.CounterPartyName), t.Amount.Currency}
 		s := byKey[k]
 		if s == nil {
 			s = &Suspect{Counterparty: t.CounterPartyName, Total: starling.Money{Currency: t.Amount.Currency}, Example: t.UID}

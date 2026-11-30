@@ -221,13 +221,24 @@ func set(s []string) map[string]bool {
 func TestNormMatchesSynthNorm(t *testing.T) {
 	g := synth.Generate(1, synth.Personal, time.Date(2024, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC))
 	for _, it := range g.Truth.OwnerPay {
-		if got, want := normName(it.CounterPartyName), synth.Norm(it.CounterPartyName); got != want && normName(want) != got && strings.TrimSuffix(got, " LTD") != want {
-			t.Errorf("%q: normName %q, synth.Norm %q", it.CounterPartyName, got, want)
+		if got, want := NormName(it.CounterPartyName), synth.Norm(it.CounterPartyName); got != want && NormName(want) != got && strings.TrimSuffix(got, " LTD") != want {
+			t.Errorf("%q: NormName %q, synth.Norm %q", it.CounterPartyName, got, want)
 		}
 	}
 	for _, n := range []string{"SMITH CONSULTING LTD", "SMITH CONSULTING LIMITED", "Smith  Consulting Ltd."} {
-		if got := normName(n); got != "SMITH CONSULTING LTD" {
+		if got := NormName(n); got != "SMITH CONSULTING LTD" {
 			t.Errorf("%q -> %q", n, got)
 		}
+	}
+}
+
+func TestMerchantKey(t *testing.T) {
+	for _, n := range []string{"StreamFlix", "SQ *STREAMFLIX", "StreamFlix*1A2B3", "STREAMFLIX 0421", "PAYPAL *StreamFlix"} {
+		if got := MerchantKey(n); got != "STREAMFLIX" {
+			t.Errorf("MerchantKey(%q) = %q", n, got)
+		}
+	}
+	if got := MerchantKey("7"); got != "7" {
+		t.Errorf("single token changed: %q", got)
 	}
 }

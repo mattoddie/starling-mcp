@@ -31,9 +31,9 @@ var ownerPayCategories = map[string]string{
 
 func isBusiness(t string) bool { return t == "BUSINESS" || t == "SOLE_TRADER" }
 
-// normName compares names case-insensitively, ignoring punctuation and
+// NormName compares names case-insensitively, ignoring punctuation and
 // repeated spaces, and treating LIMITED as LTD.
-func normName(s string) string {
+func NormName(s string) string {
 	words := strings.Fields(strings.Map(func(r rune) rune {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			return unicode.ToUpper(r)
@@ -64,7 +64,7 @@ func digits(s string) string {
 // how: "account" for a sort code and account number match, "name" for a
 // name-only match. Name-only entries never match merchants (card payees).
 func matches(it starling.FeedItem, ms []config.AccountMatch) (bool, string) {
-	name := normName(it.CounterPartyName)
+	name := NormName(it.CounterPartyName)
 	sc, an := digits(it.CounterPartySortCode), digits(it.CounterPartyAccountNumber)
 	for _, m := range ms {
 		if m.SortCode != "" || m.AccountNumber != "" {
@@ -76,7 +76,7 @@ func matches(it starling.FeedItem, ms []config.AccountMatch) (bool, string) {
 		if it.CounterPartyType == "MERCHANT" {
 			continue
 		}
-		if n := normName(m.Name); n != "" && n == name {
+		if n := NormName(m.Name); n != "" && n == name {
 			return true, "name"
 		}
 	}
@@ -91,7 +91,7 @@ func matchesHolder(it starling.FeedItem, hs []OtherHolder, pred func(OtherHolder
 		if ok, how := matches(it, h.Matches); ok {
 			return true, how
 		}
-		if h.Name != "" && it.CounterPartyType != "MERCHANT" && normName(h.Name) == normName(it.CounterPartyName) {
+		if h.Name != "" && it.CounterPartyType != "MERCHANT" && NormName(h.Name) == NormName(it.CounterPartyName) {
 			return true, "name"
 		}
 	}
@@ -188,4 +188,20 @@ func classify(it starling.FeedItem, r Rules) (Class, string, string) {
 		return Income, "money in", ""
 	}
 	return Spending, "money out", ""
+}
+
+var processorPrefixes = map[string]bool{"SQ": true, "PAYPAL": true, "TST": true, "SP": true, "IZ": true}
+
+// MerchantKey reduces a counterparty name to the form used to group one
+// merchant's transactions: NormName without processor prefixes ("SQ *") and
+// without a trailing reference or store number ("*1A2B3", "0421").
+func MerchantKey(s string) string {
+	words := strings.Fields(NormName(s))
+	if len(words) > 1 && processorPrefixes[words[0]] {
+		words = words[1:]
+	}
+	if n := len(words); n > 1 && strings.IndexFunc(words[n-1], unicode.IsDigit) >= 0 {
+		words = words[:n-1]
+	}
+	return strings.Join(words, " ")
 }
