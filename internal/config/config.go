@@ -62,7 +62,7 @@ type Starling struct {
 	OwnAccounts []AccountMatch
 	// CompanyAccounts are the user's company's accounts (STARLING_COMPANY_ACCOUNTS).
 	CompanyAccounts []AccountMatch
-	// YearEnd is the tax year end (STARLING_YEAR_END, MM-DD); zero when unset.
+	// YearEnd is the last day of the company's accounting year (STARLING_YEAR_END, MM-DD); zero when unset.
 	YearEnd MonthDay
 	// CacheTTL is how long API responses are cached (STARLING_CACHE_SECONDS).
 	CacheTTL time.Duration
@@ -438,7 +438,7 @@ func HealthcheckURL(env Env) (string, error) {
 }
 
 // AuditLogMode is the permission an audit log file is created with: only the
-// server's user can read it, since it records what was changed and when.
+// server's user can read it, since it records which API paths were read and when.
 const AuditLogMode = 0o600
 
 // OpenAuditLog opens an audit log file for appending, creating it if needed.

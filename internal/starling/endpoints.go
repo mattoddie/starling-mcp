@@ -290,7 +290,7 @@ func (c *Client) Attachments(ctx context.Context, accountUID, categoryUID, itemU
 	return w.Items, err
 }
 
-// FeedExport returns the account's statement as CSV for the UTC days from from to to.
+// FeedExport returns the account's statement as CSV for the UK (Europe/London) days from from to to.
 func (c *Client) FeedExport(ctx context.Context, accountUID string, from, to time.Time) (string, error) {
 	if err := checkUIDs(accountUID); err != nil {
 		return "", err
