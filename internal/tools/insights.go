@@ -269,6 +269,7 @@ func (c *Context) spendingSummary(ctx context.Context, in summaryIn) (any, error
 		if prev, err = ins.txnsIn(ctx, in.Account, cmp.From, cmp.To); err != nil {
 			return nil, err
 		}
+		ins.txns = txns // suspected own accounts are about this period, not the one compared with
 	}
 	s := analysis.Summarise(txns, prev, analysis.SummaryOptions{Period: p, GroupBy: group, Compare: compare,
 		IncludeInternal: in.IncludeInternal, Direction: dir, Top: in.Top})
@@ -864,6 +865,7 @@ func (c *Context) findUnusual(ctx context.Context, in unusualIn) (any, error) {
 			cur = append(cur, t)
 		}
 	}
+	ins.txns = cur // suspected own accounts are about the period, not the year before it
 	now := c.Holders.Now()
 	rec := analysis.FindRecurring(all, now, "out")
 	found := analysis.FindUnusual(cur, hist, p, rec)

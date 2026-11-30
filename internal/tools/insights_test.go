@@ -318,6 +318,15 @@ func TestSuspectedOwnAccountsAndWarnings(t *testing.T) {
 	if strings.Contains(text, `"warnings"`) {
 		t.Error("warnings should be omitted when empty")
 	}
+	// The payments are in June: July compared with June has none to suspect, nor has July's unusual check.
+	for tool, args := range map[string]map[string]any{
+		"starling_spending_summary": {"period": "2026-07", "compare": "previous"},
+		"starling_find_unusual":     {"period": "2026-07"},
+	} {
+		if text := callJSON(t, h, tool, args, &struct{}{}); strings.Contains(text, "SMITH J") {
+			t.Errorf("%s: suspected own account from outside the period: %s", tool, text)
+		}
+	}
 }
 
 func TestIncomeOwnerPayBalanceUnusualMatchAnalysis(t *testing.T) {
