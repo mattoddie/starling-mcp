@@ -2,11 +2,15 @@ package starling_test
 
 import (
 	"context"
+	"encoding/json"
+	"github.com/mattoddie/starling-mcp/internal/config"
+	"github.com/mattoddie/starling-mcp/internal/starling"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestNoRedirects(t *testing.T) {
@@ -152,8 +156,8 @@ func TestTokenAcrossTruncationCut(t *testing.T) {
 		status int
 		body   string
 	}{
-		"body":  {500, strings.Repeat("x", 295) + testToken},
-		"scope": {403, `{"scope":"` + strings.Repeat("x", 95) + testToken + `"}`},
+		"body":  {500, strings.Repeat("x", 290) + testToken},
+		"scope": {403, `{"scope":"` + strings.Repeat("x", 90) + testToken + `"}`},
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(c.status)
@@ -164,5 +168,21 @@ func TestTokenAcrossTruncationCut(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), testToken[:8]) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestGetRawRedactsEscapedToken(t *testing.T) {
+	tok := `tok-"abc<def&ghijk`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		esc, _ := json.Marshal(tok)
+		w.Write([]byte(`{"raw":"` + "see " + tok + `","escaped":` + string(esc) + `}`))
+	}))
+	defer srv.Close()
+	c := starling.New(config.Holder{Name: "jsmith", Token: tok}, config.Starling{APIURL: srv.URL, Timeout: 5 * time.Second})
+	b, _, err := c.GetRaw(context.Background(), "/x", nil, "")
+	esc, _ := json.Marshal(tok)
+	if err != nil || strings.Contains(string(b), tok) || strings.Contains(string(b), string(esc[1:len(esc)-1])) {
+		t.Errorf("%q %v", b, err)
 	}
 }
