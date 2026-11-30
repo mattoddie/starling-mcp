@@ -6,6 +6,8 @@ For starling-mcp, the "public API" is the set of tool names, their arguments, th
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-30
+
 ### Changed
 
 - A new logo, a brass vault dial, in the README, the docs and the Claude Desktop bundle's icon.
@@ -29,5 +31,6 @@ The first release: an unofficial, read-only MCP server for Starling Bank with 19
 - Safety: a start-up warning for tokens that can do more than read, identifiers masked as `••••1234` unless `STARLING_SHOW_IDENTIFIERS=true`, the token redacted from all output, no redirects, `https` only, a 64 MiB response cap and back-off on `429`.
 - Packaging: static binaries for macOS, Linux and Windows, a distroless Docker image for `linux/amd64` and `linux/arm64`, MCP Bundles (`.mcpb`) for Claude Desktop (whose settings include your accounts elsewhere, the company year end, showing identifiers and an optional business token), an MCP Registry entry (`io.github.mattoddie/starling-mcp`) and the documentation site at starling-mcp.mattoddie.dev.
 
-[Unreleased]: https://github.com/mattoddie/starling-mcp/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/mattoddie/starling-mcp/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/mattoddie/starling-mcp/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/mattoddie/starling-mcp/releases/tag/v0.1.0
