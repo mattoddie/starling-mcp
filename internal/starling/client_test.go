@@ -80,6 +80,26 @@ func TestGet403Scope(t *testing.T) {
 	}
 }
 
+func TestGet403NotAScope(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"error":"UNAUTHORISED","error_description":"Unauthorised API Access: requested access to PayeeAccountUid 0000aaaa-0000-4000-8000-000000000001"}`: `Starling refused access (HTTP 403): Unauthorised API Access: requested access to PayeeAccountUid 0000aaaa-0000-4000-8000-000000000001.`,
+		`Forbidden ` + testToken:         `Starling refused access (HTTP 403): Forbidden [redacted].`,
+		``:                               `Starling refused access (HTTP 403): Forbidden.`,
+		`{"error":"insufficient_scope"}`: `The access token for holder "jsmith" lacks a scope this needs. Add it to the token.`,
+		`{"errors":[{"message":"Token is missing scope savings-goal:read"}]}`: `The access token for holder "jsmith" lacks a scope this needs (Token is missing scope savings-goal:read). Add it to the token.`,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(403)
+			w.Write([]byte(body))
+		}))
+		err := newClient(srv.URL).Get(context.Background(), "/x", nil, nil)
+		srv.Close()
+		if err == nil || err.Error() != want {
+			t.Errorf("body %q:\n got %v\nwant %s", body, err, want)
+		}
+	}
+}
+
 func TestGet429Retries(t *testing.T) {
 	var n atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

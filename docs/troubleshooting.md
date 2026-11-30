@@ -52,6 +52,10 @@ Starling didn't accept the token. Check you copied all of it (watch for spaces o
 
 The token doesn't have a scope the tool needs. Add the scope in the developer portal, or ignore it if you chose not to share that data: the other tools keep working. [Getting started](getting-started.md#1-create-a-read-only-token) lists every read scope and what it is for. `starling_get_token_info` shows what the token has.
 
+**`Starling refused access (HTTP 403): …`**
+
+Starling turned the request down without naming a missing scope; the rest of the message is Starling's own reason. If it names a scope, add it to the token. Otherwise the token can't see what was asked for, such as an account or payee that belongs to someone else. Run `starling_get_token_info` to check the token's scopes.
+
 **`holder "default"'s token can pay-local:create, …. starling-mcp never uses these, but a read-only token is safer`**
 
 This is a warning logged at start-up, and shown by `starling_get_token_info`. The token has scopes that can move money. starling-mcp never uses them, but make a read-only token and replace it.

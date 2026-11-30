@@ -190,33 +190,52 @@ func (c *Client) errorMessage(label string, status int, data []byte) string {
 	case http.StatusUnauthorized:
 		return fmt.Sprintf("Starling rejected the access token for holder %q: it may have expired or been revoked. Make a new one at developer.starlingbank.com.", c.name)
 	case http.StatusForbidden:
-		if scope := scopeFrom(data); scope != "" {
-			return fmt.Sprintf("The access token for holder %q lacks a scope this needs (%s). Add it to the token.", c.name, scope)
+		// Only blame a missing scope when Starling says so: a 403 is also what
+		// asking for something the holder can't see (another payee's account,
+		// say) gets.
+		if scope, ok := scopeFrom(data); ok {
+			if scope != "" {
+				return fmt.Sprintf("The access token for holder %q lacks a scope this needs (%s). Add it to the token.", c.name, scope)
+			}
+			return fmt.Sprintf("The access token for holder %q lacks a scope this needs. Add it to the token.", c.name)
 		}
-		return fmt.Sprintf("The access token for holder %q lacks a scope this needs. Add it to the token.", c.name)
+		return fmt.Sprintf("Starling refused access (HTTP 403): %s.", bodyMessage(status, data))
 	case http.StatusTooManyRequests:
 		return "Starling is rate limiting requests; try again shortly."
 	}
 	return fmt.Sprintf("%s failed (HTTP %d): %s.", label, status, bodyMessage(status, data))
 }
 
-// scopeFrom reads the missing scope from a 403 body, if Starling names one.
-func scopeFrom(data []byte) string {
+// scopeFrom reports whether a 403 body is about a missing scope and, if
+// Starling names it, which: a scope field, an insufficient_scope error, or a
+// message that mentions a scope.
+func scopeFrom(data []byte) (string, bool) {
 	var b struct {
 		Scope            string `json:"scope"`
 		Error            string `json:"error"`
 		ErrorDescription string `json:"error_description"`
+		Errors           []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
 	}
 	if json.Unmarshal(data, &b) != nil {
-		return ""
+		return "", strings.Contains(strings.ToLower(string(data)), "scope")
 	}
 	if b.Scope != "" {
-		return truncate(b.Scope, 100)
+		return truncate(b.Scope, 100), true
 	}
-	if strings.Contains(b.ErrorDescription, "scope") {
-		return truncate(b.ErrorDescription, 100)
+	if strings.Contains(strings.ToLower(b.ErrorDescription), "scope") {
+		return truncate(b.ErrorDescription, 100), true
 	}
-	return ""
+	if strings.EqualFold(b.Error, "insufficient_scope") {
+		return "", true
+	}
+	for _, e := range b.Errors {
+		if strings.Contains(strings.ToLower(e.Message), "scope") {
+			return truncate(e.Message, 100), true
+		}
+	}
+	return "", false
 }
 
 func bodyMessage(status int, data []byte) string {
