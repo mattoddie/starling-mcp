@@ -88,7 +88,8 @@ func easter(y int) (time.Month, int) {
 }
 
 // isWorkingDay says whether d is neither a weekend day nor a bank holiday in
-// England and Wales.
+// England and Wales. Bank holidays are known only for 2020 to 2030; outside
+// those years only weekends are non-working.
 func isWorkingDay(d time.Time) bool {
 	if wd := d.Weekday(); wd == time.Saturday || wd == time.Sunday {
 		return false

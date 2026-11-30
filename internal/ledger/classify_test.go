@@ -53,7 +53,9 @@ func TestClassifyRules(t *testing.T) {
 			i.CounterPartyName = "Smith Consulting Ltd"
 		}), personal, Refund, ""},
 		{"own account uid", item("OUT", "FASTER_PAYMENTS_OUT", func(i *starling.FeedItem) { i.CounterPartyUID = "own" }), personal, Internal, ""},
-		{"company by name", item("IN", "FASTER_PAYMENTS_IN", func(i *starling.FeedItem) { i.CounterPartyName = "Smith Consulting Ltd." }), personal, OwnerPay, "drawings"},
+		{"company by name", item("IN", "FASTER_PAYMENTS_IN", func(i *starling.FeedItem) { i.CounterPartyName = "Smith Consulting Ltd." }), personal, OwnerPay, ""},
+		{"explicit drawings reference", item("IN", "FASTER_PAYMENTS_IN", func(i *starling.FeedItem) { i.CounterPartyName = "Smith Consulting Ltd."; i.Reference = "Drawings Jun" }), personal, OwnerPay, "drawings"},
+		{"personal withdrawals category", item("IN", "FASTER_PAYMENTS_IN", func(i *starling.FeedItem) { i.SpendingCategory = "PERSONAL_WITHDRAWALS" }), personal, OwnerPay, "drawings"},
 		{"other holder business", item("IN", "FASTER_PAYMENTS_IN", func(i *starling.FeedItem) {
 			i.CounterPartySortCode = "112233"
 			i.CounterPartyAccountNumber = "99887766"

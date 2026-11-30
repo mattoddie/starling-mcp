@@ -116,8 +116,10 @@ func ownerPayKind(it starling.FeedItem) string {
 		return "salary"
 	case strings.Contains(ref, "div"):
 		return "dividend"
+	case strings.Contains(ref, "drawing"):
+		return "drawings"
 	}
-	return "drawings"
+	return "" // no signal: unlabelled, not drawings
 }
 
 // Account is the Starling account a fetched feed belongs to.
