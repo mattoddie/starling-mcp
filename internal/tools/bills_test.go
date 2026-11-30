@@ -102,6 +102,15 @@ func TestPartialFailuresBecomeWarnings(t *testing.T) {
 	if len(out.StandingOrders) != 2 || out.StandingOrders[0].Payee != "" {
 		t.Errorf("%+v", out)
 	}
+	// An account whose spaces cannot be read doesn't stop the others' standing orders.
+	h = billsHolders(t, false, func(f *starlingtest.Fixture) {
+		f.Accounts = append(f.Accounts, starling.Account{UID: "bad uid", Name: "Broken", Currency: "GBP", DefaultCategory: "cat"})
+	})
+	out.StandingOrders, out.Warnings = nil, nil
+	text := callJSON(t, h, "starling_list_standing_orders", nil, &out)
+	if len(out.StandingOrders) != 2 || !strings.Contains(text, "spending spaces of Broken could not be read") {
+		t.Errorf("one account's spaces failing: %s", text)
+	}
 	// A mandate whose payments cannot be read is still listed, with a warning.
 	h = billsHolders(t, false, func(f *starlingtest.Fixture) { f.Mandates[0].UID = "bad uid" })
 	var dd struct {

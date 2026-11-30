@@ -95,7 +95,7 @@ func (c *Context) standingOrders(ctx context.Context, in HolderArgs) (any, error
 		cats := []cat{{a.DefaultCategory, ""}}
 		spaces, err := ins.h.Spaces(ctx, a.UID)
 		if err != nil {
-			return nil, err
+			ins.addWarnings("the spending spaces of " + a.Name + " could not be read, so only its main standing orders are listed: " + ins.h.all.Redact(err.Error()))
 		}
 		for _, sp := range spaces {
 			if sp.Kind == "spending" {

@@ -48,7 +48,10 @@ type holderInfo struct {
 	name     string
 	accounts []starling.Account
 	spaces   map[string][]starling.Space // by account UID
-	at       time.Time
+	// spacesErr says why an account's spaces could not be read; the other
+	// accounts still work, and Spaces returns the error for that account.
+	spacesErr map[string]error
+	at        time.Time
 }
 
 // NewHolders creates the holders from the configured tokens.
@@ -102,7 +105,7 @@ func (x *Holder) load(ctx context.Context) (*holderInfo, error) {
 	if x.info != nil && time.Since(x.info.at) < x.ttl() {
 		return x.info, nil
 	}
-	info := &holderInfo{spaces: map[string][]starling.Space{}}
+	info := &holderInfo{spaces: map[string][]starling.Space{}, spacesErr: map[string]error{}}
 	var err error
 	if info.holder, err = x.client.AccountHolder(ctx); err != nil {
 		return nil, err
@@ -115,11 +118,13 @@ func (x *Holder) load(ctx context.Context) (*holderInfo, error) {
 	}
 	for _, a := range info.accounts {
 		if info.spaces[a.UID], err = x.client.Spaces(ctx, a.UID); err != nil {
-			return nil, err
+			info.spacesErr[a.UID] = err
 		}
 	}
 	info.at = time.Now()
-	x.info = info
+	if len(info.spacesErr) == 0 { // a failure is retried on the next call, not cached
+		x.info = info
+	}
 	return info, nil
 }
 
@@ -148,6 +153,9 @@ func (x *Holder) Accounts(ctx context.Context) ([]starling.Account, error) {
 func (x *Holder) Spaces(ctx context.Context, accountUID string) ([]starling.Space, error) {
 	info, err := x.load(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := info.spacesErr[accountUID]; err != nil {
 		return nil, err
 	}
 	return append([]starling.Space(nil), info.spaces[accountUID]...), nil
