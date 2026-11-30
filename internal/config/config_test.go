@@ -324,13 +324,13 @@ func TestLoadRequiresToken(t *testing.T) {
 func TestAccountMatches(t *testing.T) {
 	cfg, err := Load(MapEnv(map[string]string{
 		"STARLING_ACCESS_TOKEN":     key,
-		"STARLING_OWN_ACCOUNTS":     "M Oddie Ltd, 04-00-04/12345678 , ISA",
+		"STARLING_OWN_ACCOUNTS":     "Smith Consulting Ltd, 04-00-04/12345678 , ISA",
 		"STARLING_COMPANY_ACCOUNTS": "04 00 04 / 1234",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []AccountMatch{{Name: "M Oddie Ltd"}, {SortCode: "040004", AccountNumber: "12345678"}, {Name: "ISA"}}
+	want := []AccountMatch{{Name: "Smith Consulting Ltd"}, {SortCode: "040004", AccountNumber: "12345678"}, {Name: "ISA"}}
 	if !reflect.DeepEqual(cfg.Starling.OwnAccounts, want) {
 		t.Errorf("own: %+v", cfg.Starling.OwnAccounts)
 	}
