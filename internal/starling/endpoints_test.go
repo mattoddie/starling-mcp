@@ -41,8 +41,8 @@ func fixture() starlingtest.Fixture {
 		Balances:    map[string]starling.Balance{acct: {Cleared: gbp(100000), Effective: gbp(99000), PendingTransactions: gbp(-1000), TotalCleared: gbp(150000), TotalEffective: gbp(149000)}},
 		Identifiers: map[string]starling.Identifiers{acct: {AccountNumber: "12345678", SortCode: "60-83-71", IBAN: "GB00SMTH60837112345678", BIC: "SMTHGB2L"}},
 		Spaces: map[string][]starling.Space{acct: {
-			{UID: "goal-1", Name: "Holiday", Kind: "savings", Balance: gbp(25000), Target: gbp(100000), SavedPercentage: 25},
-			{UID: "space-1", Name: "Groceries", Kind: "spending", Balance: gbp(4000)},
+			{UID: "goal-1", Category: "goal-1", Name: "Holiday", Kind: "savings", Balance: gbp(25000), Target: gbp(100000), SavedPercentage: 25},
+			{UID: "space-1", Category: "space-1", Name: "Groceries", Kind: "spending", Balance: gbp(4000)},
 		}},
 		Feed:        map[string][]starling.FeedItem{acct + "/" + cat: {item}},
 		Mastercard:  map[string]map[string]any{"item-1": {"mcc": 5812, "cardLast4": "4242"}},
@@ -115,10 +115,10 @@ func TestEndpointsDecode(t *testing.T) {
 		if err != nil || len(s) != 2 {
 			t.Fatalf("%+v %v", s, err)
 		}
-		if g := s[0]; g.Kind != "savings" || g.UID != "goal-1" || g.Balance != gbp(25000) || g.Target != gbp(100000) || g.SavedPercentage != 25 {
+		if g := s[0]; g.Kind != "savings" || g.UID != "goal-1" || g.Balance != gbp(25000) || g.Target != gbp(100000) || g.SavedPercentage != 25 || g.Category != "goal-1" {
 			t.Errorf("goal %+v", g)
 		}
-		if sp := s[1]; sp.Kind != "spending" || sp.Name != "Groceries" || sp.Balance != gbp(4000) {
+		if sp := s[1]; sp.Kind != "spending" || sp.Name != "Groceries" || sp.Balance != gbp(4000) || sp.Category != "space-1" {
 			t.Errorf("space %+v", sp)
 		}
 	})

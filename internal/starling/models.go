@@ -28,7 +28,8 @@ type Balance struct {
 type Identifiers struct{ AccountNumber, SortCode, IBAN, BIC string }
 
 // Space is a savings goal or a spending space. Kind is "savings" or "spending".
-// Category is not provided by the spaces endpoint and stays empty.
+// Category is the space's own UID: a space is a category of the account, so it is
+// the categoryUid to use with the feed endpoints.
 type Space struct {
 	UID, Name, Kind string
 	Balance, Target Money

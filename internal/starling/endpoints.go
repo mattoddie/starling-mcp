@@ -134,10 +134,10 @@ func (c *Client) Spaces(ctx context.Context, accountUID string) ([]Space, error)
 	}
 	var out []Space
 	for _, g := range w.SavingsGoals {
-		out = append(out, Space{UID: g.UID, Name: g.Name, Kind: "savings", Balance: g.TotalSaved, Target: g.Target, SavedPercentage: g.SavedPercentage})
+		out = append(out, Space{UID: g.UID, Category: g.UID, Name: g.Name, Kind: "savings", Balance: g.TotalSaved, Target: g.Target, SavedPercentage: g.SavedPercentage})
 	}
 	for _, s := range w.SpendingSpaces {
-		out = append(out, Space{UID: s.UID, Name: s.Name, Kind: "spending", Balance: s.Balance})
+		out = append(out, Space{UID: s.UID, Category: s.UID, Name: s.Name, Kind: "spending", Balance: s.Balance})
 	}
 	return out, nil
 }
