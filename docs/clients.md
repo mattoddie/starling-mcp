@@ -58,7 +58,7 @@ claude mcp add starling -e STARLING_ACCESS_TOKEN=<your-token> -- starling-mcp
 
 ## Claude Desktop
 
-The easiest way is the **extension bundle**: a single `.mcpb` file that installs starling-mcp into Claude Desktop with a settings form. It needs no Docker, no service and no token, because Claude Desktop runs the server itself over stdio.
+The easiest way is the **extension bundle**: a single `.mcpb` file that installs starling-mcp into Claude Desktop with a settings form. It needs no Docker, no service and no `MCP_AUTH_TOKEN`, because Claude Desktop runs the server itself over stdio.
 
 ### Install the extension
 
@@ -83,6 +83,11 @@ To update, install the bundle from a newer release the same way.
 | Setting | Variable | What to enter |
 |---|---|---|
 | **Personal access token** (required) | `STARLING_ACCESS_TOKEN` | A token from **[Personal Access](https://developer.starlingbank.com/personal/list)** at developer.starlingbank.com, with only the read scopes ticked (see [Getting started](getting-started.md#1-create-a-read-only-token)). Claude Desktop keeps it in your system's secure storage. |
+| **Business account token** | `STARLING_ACCESS_TOKEN_BUSINESS` | Optional second token, for a Starling business account, with only read scopes. Tools then take a `holder` (`default` or `business`), and pay between your company and you is owner pay on both sides. See [Multiple account holders](configuration.md#multiple-account-holders). |
+| **Your accounts elsewhere** | `STARLING_OWN_ACCOUNTS` | Optional, such as `J SMITH ISA, 12-34-56 / 87654321`. Transfers to them are internal moves, not spending. See [Your own accounts and your company](configuration.md#your-own-accounts-and-your-company). |
+| **Your company's accounts elsewhere** | `STARLING_COMPANY_ACCOUNTS` | Optional, such as `SMITH CONSULTING LTD`. Pay from them is owner pay; on the business account, moves to them are internal. |
+| **Company year end** | `STARLING_YEAR_END` | Optional, as `MM-DD`, such as `03-31`. Enables the `accounting-year` periods. |
+| **Show account numbers** | `STARLING_SHOW_IDENTIFIERS` | Off by default, so account numbers, sort codes and IBANs are masked as `••••1234`. |
 | **Toolsets** | `STARLING_TOOLSETS` | Optional, such as `accounts,transactions`. Empty means every toolset except `raw`. See [Keeping the tool list small](configuration.md#keeping-the-tool-list-small). |
 | **Audit log file** | `STARLING_AUDIT_LOG` | Optional full path to a file, such as `/Users/you/starling-mcp-audit.jsonl`, that records every call of the opt-in `raw` tool. The folder must exist; the file is created. `stderr` writes the entries to the extension's log instead. Off when empty. See [Audit log](configuration.md#audit-log). |
 

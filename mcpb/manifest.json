@@ -26,6 +26,11 @@
       "env": {
         "MCP_TRANSPORT": "stdio",
         "STARLING_ACCESS_TOKEN": "${user_config.access_token}",
+        "STARLING_ACCESS_TOKEN_BUSINESS": "${user_config.business_token}",
+        "STARLING_OWN_ACCOUNTS": "${user_config.own_accounts}",
+        "STARLING_COMPANY_ACCOUNTS": "${user_config.company_accounts}",
+        "STARLING_YEAR_END": "${user_config.year_end}",
+        "STARLING_SHOW_IDENTIFIERS": "${user_config.show_identifiers}",
         "STARLING_TOOLSETS": "${user_config.toolsets}",
         "STARLING_AUDIT_LOG": "${user_config.audit_log}"
       },
@@ -173,6 +178,37 @@
       "description": "A Starling personal access token, from developer.starlingbank.com under Personal Access (https://developer.starlingbank.com/personal/list). Tick only read scopes.",
       "sensitive": true,
       "required": true
+    },
+    "business_token": {
+      "type": "string",
+      "title": "Business account token",
+      "description": "Optional second personal access token, for a Starling business account (holder business). With it, tools take a holder argument and pay between your company and you is recognised as owner pay on both sides. Tick only read scopes. Leave empty for one account holder.",
+      "sensitive": true,
+      "default": ""
+    },
+    "own_accounts": {
+      "type": "string",
+      "title": "Your accounts elsewhere",
+      "description": "Optional comma-separated names or sort code / account number pairs of your own accounts at other banks, e.g. J SMITH ISA, 12-34-56 / 87654321. Transfers to them are internal moves, not spending; on a business account, payments to them are owner pay.",
+      "default": ""
+    },
+    "company_accounts": {
+      "type": "string",
+      "title": "Your company's accounts elsewhere",
+      "description": "Optional comma-separated names or sort code / account number pairs of your company's accounts at other banks, e.g. SMITH CONSULTING LTD. Pay from them is owner pay; on a business account, moves to them are internal.",
+      "default": ""
+    },
+    "year_end": {
+      "type": "string",
+      "title": "Company year end",
+      "description": "Optional last day of your company's accounting year as MM-DD, e.g. 03-31. Enables the accounting-year periods.",
+      "default": ""
+    },
+    "show_identifiers": {
+      "type": "boolean",
+      "title": "Show account numbers",
+      "description": "Show full account numbers, sort codes and IBANs. Off, they are masked as ••••1234.",
+      "default": false
     },
     "toolsets": {
       "type": "string",

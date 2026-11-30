@@ -29,6 +29,29 @@
           "isSecret": true
         },
         {
+          "name": "STARLING_ACCESS_TOKEN_BUSINESS",
+          "description": "Optional second token, for a Starling business account (holder business). Tick only read scopes.",
+          "isSecret": true
+        },
+        {
+          "name": "STARLING_OWN_ACCOUNTS",
+          "description": "Comma-separated names or sort code / account number pairs of your own accounts elsewhere; transfers to them are internal, not spending."
+        },
+        {
+          "name": "STARLING_COMPANY_ACCOUNTS",
+          "description": "Comma-separated names or sort code / account number pairs of your company's accounts elsewhere; pay from them is owner pay."
+        },
+        {
+          "name": "STARLING_YEAR_END",
+          "description": "Your company's accounting year end as MM-DD, such as 03-31."
+        },
+        {
+          "name": "STARLING_SHOW_IDENTIFIERS",
+          "description": "true shows full account numbers, sort codes and IBANs; they are masked by default.",
+          "format": "boolean",
+          "default": "false"
+        },
+        {
           "name": "STARLING_TOOLSETS",
           "description": "Comma-separated toolsets to expose: accounts, transactions, insights, bills, spaces, raw. Empty means all, which leaves out raw: name it (all,raw) to enable it."
         },
