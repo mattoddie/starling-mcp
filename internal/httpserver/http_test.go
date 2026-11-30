@@ -57,7 +57,7 @@ func TestBearerAuthAndToolsList(t *testing.T) {
 	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Result.Tools) != 14 {
+	if len(out.Result.Tools) != 19 {
 		t.Errorf("tools: %v", out.Result.Tools)
 	}
 }

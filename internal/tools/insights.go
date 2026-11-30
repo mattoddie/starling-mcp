@@ -411,10 +411,7 @@ func ukMidnight(t time.Time) time.Time { return ukToday(t) }
 func (i *insight) knownPayments(ctx context.Context, a starling.Account, payees []starling.Payee, scheduled []starling.ScheduledPayment) analysis.KnownPayments {
 	cl := i.h.Client()
 	known := analysis.KnownPayments{Upcoming: map[string][]time.Time{}, Scheduled: scheduled}
-	names := map[string]string{}
-	for _, p := range payees {
-		names[p.UID] = p.Name
-	}
+	names := payeeNames(payees)
 	if sos, err := cl.StandingOrders(ctx, a.UID, a.DefaultCategory); err != nil {
 		i.addWarnings("standing orders could not be read: " + i.h.all.Redact(err.Error()))
 	} else {
@@ -440,6 +437,15 @@ func (i *insight) knownPayments(ctx context.Context, a starling.Account, payees 
 		}
 	}
 	return known
+}
+
+// payeeNames maps payee UIDs to their names, to name standing orders, which carry only the UID.
+func payeeNames(payees []starling.Payee) map[string]string {
+	names := map[string]string{}
+	for _, p := range payees {
+		names[p.UID] = p.Name
+	}
+	return names
 }
 
 // scheduledPayments lists the scheduled payments of every saved payee, once.

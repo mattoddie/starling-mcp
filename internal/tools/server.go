@@ -31,6 +31,9 @@ func NewServer(h *Holders, opts config.Tools, registered map[string]Info) *mcp.S
 	registerAccounts(c)
 	registerTransactions(c)
 	registerInsights(c)
+	registerBills(c)
+	registerSpaces(c)
+	registerRaw(c)
 	registerPrompts(s)
 	return s
 }

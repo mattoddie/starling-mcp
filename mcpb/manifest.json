@@ -78,6 +78,22 @@
       "description": "A holder's payment cards: the last four digits, whether each is enabled and which uses (contactless, online, ATM...) are switched on."
     },
     {
+      "name": "starling_list_direct_debits",
+      "description": "Direct debit mandates: who collects, the reference, status, the last payment and the last six amounts, so a change in a bill stands out."
+    },
+    {
+      "name": "starling_list_payees",
+      "description": "Saved payees with their accounts (sort codes and account numbers masked unless the server shows them). include_payments adds the last payments to each payee; include_scheduled adds the payments scheduled to them."
+    },
+    {
+      "name": "starling_list_spaces",
+      "description": "Savings goals and spending spaces of each account, with balance, target and how much of the target is saved."
+    },
+    {
+      "name": "starling_list_standing_orders",
+      "description": "Standing orders from the main account and each spending space (the space is named), with the payee, amount, frequency and the next three dates."
+    },
+    {
       "name": "starling_list_transactions",
       "description": "Lists transactions of a holder's accounts (main account and spending spaces) for a period, newest first, with filters. Each row has its class (spending, income, internal, owner_pay, refund or ignored) and the reason for it, which explain what totals count. Rows classed ignored (declined, upcoming, reversed and the like) are left out unless class is ignored or a status is given. Output is {total, returned, items}; page with limit and offset. Amounts are in the account currency; amount filters compare size, not sign."
     },
