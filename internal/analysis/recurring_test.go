@@ -367,6 +367,24 @@ func TestRealWorldCases(t *testing.T) {
 			{"DESIGNAPP INC", "monthly", 12, mny("GBP", 866),
 				[]PriceChange{{Date: day(2026, 6, 18), From: mny("USD", 1000), To: mny("USD", 1200)}}}}},
 
+		{"foreign currency subscription plus a sterling purchase at the same merchant", func() (ts []ledger.Txn) {
+			for i, d := range monthly(2025, 12, 8, 12) {
+				ts = append(ts, fx("CODETOOLS INC", d, int64(math.Round(1600*math.Pow(0.988, float64(i)))), "USD", 2000))
+			}
+			return append(ts, card("CODETOOLS INC", day(2026, 4, 20), 2500))
+		}, now, []want{{"CODETOOLS INC", "monthly", 12, mny("GBP", 1497), nil}}},
+
+		{"foreign currency subscription with one payment missing its source amount", func() (ts []ledger.Txn) {
+			for i, d := range monthly(2025, 12, 8, 12) {
+				x := fx("CODETOOLS INC", d, int64(math.Round(1600*math.Pow(0.988, float64(i)))), "USD", 2000)
+				if i == 5 {
+					x.SourceAmount = starling.Money{} // its price is unknown, so it is left out of the stream
+				}
+				ts = append(ts, x)
+			}
+			return ts
+		}, now, []want{{"CODETOOLS INC", "monthly", 11, mny("GBP", 1488), nil}}},
+
 		{"introductory price for three months", func() (ts []ledger.Txn) {
 			for i, d := range monthly(2025, 12, 20, 12) {
 				ts = append(ts, card("STREAMCO", d, map[bool]int64{true: 100, false: 999}[i < 3]))

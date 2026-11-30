@@ -11,7 +11,9 @@ import (
 )
 
 // Recurring is one recurring payment stream: a subscription, bill, standing
-// order, salary or regular transfer.
+// order, salary or regular transfer. Typical, Last and YearlyCost are in the
+// account's currency; PriceChanges are in the currency the price is set in,
+// which for a foreign currency card payment is the source currency.
 type Recurring struct {
 	Counterparty string
 	Interval     string // weekly|fortnightly|four-weekly|monthly|quarterly|annual
@@ -80,6 +82,13 @@ type payment struct {
 // varying amount must be on schedule every time. Foreign currency payments are
 // compared at their source price, so exchange rate drift is not a price change.
 //
+// Limits: a two-payment annual stream picked out of a busy counterparty's other
+// payments is found only at an identical price, so a renewal at a new price
+// there is not detected (a renewal step is recognised only when the two
+// payments are all that counterparty received). A lower first payment at the
+// start of a stream that began during the history (a part-period charge or a
+// one-month introductory price) is not reported as a price change.
+//
 // A stream has stopped when now is more than 1.5 tolerances past its next
 // scheduled date; a weekly or fortnightly one only once it has missed two
 // payments in a row. It is new when it began during the history (more than two
@@ -118,15 +127,6 @@ func FindRecurring(txns []ledger.Txn, now time.Time, direction string) []Recurri
 	for _, k := range keys {
 		g := groups[k]
 		sort.SliceStable(g, func(i, j int) bool { return g[i].day < g[j].day })
-		// Compare prices in the source currency only when all share one.
-		for _, p := range g {
-			if p.priceCur != g[0].priceCur {
-				for i := range g {
-					g[i].price, g[i].priceCur = g[i].amt, g[i].tx.Amount.Currency
-				}
-				break
-			}
-		}
 		for _, s := range streamsOf(g) {
 			out = append(out, describe(s.ps, s.fit, nowDay, start))
 		}
@@ -185,8 +185,12 @@ const (
 
 // streamsOf splits one counterparty's payments into recurring streams.
 func streamsOf(g []payment) []stream {
-	if f, ok := accept(g, wholeGroup, len(g)); ok {
-		return []stream{{g, f}}
+	// Prices in different currencies are never one stream; the amount bands
+	// below keep each currency apart.
+	if oneCurrency(g) {
+		if f, ok := accept(g, wholeGroup, len(g)); ok {
+			return []stream{{g, f}}
+		}
 	}
 	var out []stream
 	for _, c := range rejoinSteps(clusters(g), len(g)) {
@@ -249,7 +253,7 @@ func rejoinSteps(cs [][]payment, groupSize int) [][]payment {
 		for i := 0; i < len(cs) && !merged; i++ {
 			for j := i + 1; j < len(cs) && !merged; j++ {
 				a, b := cs[i], cs[j]
-				if a[len(a)-1].day >= b[0].day {
+				if a[len(a)-1].day >= b[0].day || a[0].priceCur != b[0].priceCur {
 					continue
 				}
 				joined := append(append([]payment(nil), a...), b...)
@@ -343,13 +347,23 @@ func variableAmounts(ps []payment) bool {
 // renewalMax is the largest step between an annual pair's prices.
 const renewalMax = 0.5
 
-// outsideRatio says whether the prices spread wider than a fraction of the lowest.
-func outsideRatio(ps []payment, gap float64) bool {
-	lo, hi := ps[0].price, ps[0].price
+// oneCurrency says whether all prices are in one currency.
+func oneCurrency(ps []payment) bool {
 	for _, p := range ps {
 		if p.priceCur != ps[0].priceCur {
-			return true
+			return false
 		}
+	}
+	return true
+}
+
+// outsideRatio says whether the prices spread wider than a fraction of the lowest.
+func outsideRatio(ps []payment, gap float64) bool {
+	if !oneCurrency(ps) {
+		return true
+	}
+	lo, hi := ps[0].price, ps[0].price
+	for _, p := range ps {
 		lo, hi = min(lo, p.price), max(hi, p.price)
 	}
 	return float64(hi) > float64(lo)*(1+gap)
