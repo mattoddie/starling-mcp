@@ -2,11 +2,14 @@ package tools
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/mattoddie/starling-mcp/internal/analysis"
 	"github.com/mattoddie/starling-mcp/internal/config"
 )
 
@@ -137,6 +140,35 @@ func TestPromptsListed(t *testing.T) {
 	for _, want := range []string{"holder business", "2026-10", "starling_owner_pay", "crunch-mcp", "VAT"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("business_month_end lacks %q: %s", want, text)
+		}
+	}
+}
+
+func TestPromptPeriodsParse(t *testing.T) {
+	promptNow = func() time.Time { return time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC) }
+	t.Cleanup(func() { promptNow = time.Now })
+	re := regexp.MustCompile(`period ([A-Za-z0-9.-]*[A-Za-z0-9])`)
+	cases := []map[string]string{nil, {"month": "2026-10", "months": "1"}, {"months": "12"}, {"months": "24", "holder": "personal"}}
+	for _, p := range prompts {
+		for _, args := range cases {
+			text, err := p.text(args)
+			if err != nil {
+				t.Fatalf("%s %v: %v", p.name, args, err)
+			}
+			for _, m := range re.FindAllStringSubmatch(text, -1) {
+				if _, err := analysis.ParsePeriod(m[1], promptNow(), config.MonthDay{}); err != nil {
+					t.Errorf("%s %v: period %q: %v", p.name, args, m[1], err)
+				}
+			}
+		}
+	}
+	text, _ := prompts[4].text(nil)
+	if !strings.Contains(text, "2026-08-01..2026-10-31") {
+		t.Errorf("default months range: %s", text)
+	}
+	for _, bad := range []string{"0", "25", "x", "1.5"} {
+		if _, err := prompts[4].text(map[string]string{"months": bad}); err == nil {
+			t.Errorf("months %q accepted", bad)
 		}
 	}
 }
