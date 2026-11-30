@@ -103,8 +103,40 @@ func TestToolErrorsAreToolResults(t *testing.T) {
 }
 
 func TestInstructionsSayReadOnly(t *testing.T) {
-	s := instructions(config.Tools{})
-	if !strings.Contains(s, "read-only") || !strings.Contains(s, "never moves money") {
+	s := instructions([]string{"default"})
+	if !strings.Contains(s, "read-only") || !strings.Contains(s, "never moves money") || !strings.Contains(s, "starling_get_overview") {
 		t.Errorf("instructions: %s", s)
+	}
+	if strings.Contains(s, "holder") {
+		t.Errorf("single holder should not mention holder: %s", s)
+	}
+	if !strings.Contains(instructions([]string{"default", "business"}), "pass holder") {
+		t.Error("multiple holders should mention holder")
+	}
+}
+
+func TestPromptsListed(t *testing.T) {
+	session := connect(t, NewServer(nil, config.AllTools(), nil))
+	got := map[string]bool{}
+	for p, err := range session.Prompts(context.Background(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		got[p.Name] = true
+	}
+	for _, n := range []string{"monthly_review", "subscription_audit", "payday_check", "business_month_end", "find_savings"} {
+		if !got[n] {
+			t.Errorf("prompt %s missing: %v", n, got)
+		}
+	}
+	res, err := session.GetPrompt(context.Background(), &mcp.GetPromptParams{Name: "business_month_end", Arguments: map[string]string{"month": "2026-10"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := res.Messages[0].Content.(*mcp.TextContent).Text
+	for _, want := range []string{"holder business", "2026-10", "starling_owner_pay", "crunch-mcp", "VAT"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("business_month_end lacks %q: %s", want, text)
+		}
 	}
 }
