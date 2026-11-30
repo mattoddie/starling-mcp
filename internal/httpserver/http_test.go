@@ -14,7 +14,7 @@ import (
 
 func newServer(t *testing.T, cfg config.HTTP) *httptest.Server {
 	t.Helper()
-	srv := httptest.NewServer(Handler(cfg, tools.NewServer(config.AllTools(), nil)))
+	srv := httptest.NewServer(Handler(cfg, tools.NewServer(nil, config.AllTools(), nil)))
 	t.Cleanup(srv.Close)
 	return srv
 }
@@ -57,8 +57,7 @@ func TestBearerAuthAndToolsList(t *testing.T) {
 	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
 		t.Fatal(err)
 	}
-	// The scaffold registers no tools yet; the list must still be a valid, empty result.
-	if out.Result.Tools == nil || len(out.Result.Tools) != 0 {
+	if len(out.Result.Tools) != 4 {
 		t.Errorf("tools: %v", out.Result.Tools)
 	}
 }

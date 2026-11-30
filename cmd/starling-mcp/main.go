@@ -69,7 +69,14 @@ func serve() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	server := tools.NewServer(cfg.Tools, nil)
+	holders := tools.NewHolders(cfg.Starling)
+	// A token that can do more than read is worth a warning, never a failure.
+	checkCtx, cancelCheck := context.WithTimeout(ctx, 15*time.Second)
+	for _, w := range holders.CheckScopes(checkCtx) {
+		log.Print("starling-mcp: WARNING: ", holders.Redact(w))
+	}
+	cancelCheck()
+	server := tools.NewServer(holders, cfg.Tools, nil)
 	if cfg.Transport == "stdio" {
 		err := server.Run(ctx, &mcp.StdioTransport{})
 		if errors.Is(err, context.Canceled) {

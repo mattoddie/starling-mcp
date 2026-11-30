@@ -21,11 +21,14 @@ func instructions(config.Tools) string {
 
 // NewServer creates the MCP server with the tools and prompts allowed by opts.
 // registered, when non-nil, is filled with each tool's toolset and gate.
-// No tools are registered yet; they arrive with the Starling client.
-func NewServer(opts config.Tools, registered map[string]Info) *mcp.Server {
+// h supplies the account holders the tools read; nil means none are configured.
+func NewServer(h *Holders, opts config.Tools, registered map[string]Info) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: Name, Version: Version}, &mcp.ServerOptions{Instructions: instructions(opts)})
-	c := &Context{Server: s, Tools: opts, Registered: registered, audit: newAuditLog(opts.AuditLog, nil)}
-	_ = c // tools register on c as they are added
+	if h == nil {
+		h = NewHolders(config.Starling{})
+	}
+	c := &Context{Server: s, Tools: opts, Holders: h, Registered: registered, audit: newAuditLog(opts.AuditLog, h.Redact)}
+	registerAccounts(c)
 	registerPrompts(s)
 	return s
 }

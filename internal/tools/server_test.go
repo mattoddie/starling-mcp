@@ -44,11 +44,14 @@ func testContext(opts config.Tools, audit *auditLog) *Context {
 	return &Context{Server: s, Tools: opts, Registered: map[string]Info{}, audit: audit}
 }
 
-func TestServerStartsWithNoTools(t *testing.T) {
+func TestServerRegistersAccountsTools(t *testing.T) {
 	registered := map[string]Info{}
-	session := connect(t, NewServer(config.AllTools(), registered))
-	if names := toolNames(t, session); len(names) != 0 || len(registered) != 0 {
-		t.Errorf("tools: %v %v", names, registered)
+	session := connect(t, NewServer(nil, config.AllTools(), registered))
+	names := toolNames(t, session)
+	for _, n := range []string{"starling_get_overview", "starling_get_account", "starling_list_cards", "starling_get_token_info"} {
+		if names[n] == nil || registered[n].Toolset != "accounts" {
+			t.Errorf("%s missing: %v %v", n, names, registered)
+		}
 	}
 	if got := session.InitializeResult().ServerInfo.Name; got != "starling-mcp" {
 		t.Errorf("server name: %s", got)

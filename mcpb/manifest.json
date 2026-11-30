@@ -36,7 +36,24 @@
       }
     }
   },
-  "tools": [],
+  "tools": [
+    {
+      "name": "starling_get_account",
+      "description": "One account's balances, bank identifiers (masked unless the server shows them) and Spaces. Without an account, every account of the holder."
+    },
+    {
+      "name": "starling_get_overview",
+      "description": "Start here. Lists a holder's accounts with their balances and Spaces (savings goals and spending spaces), and the other configured holders. Balances in different currencies are totalled separately."
+    },
+    {
+      "name": "starling_get_token_info",
+      "description": "What a holder's access token is allowed to do (its scopes), when it expires, and a warning if it can do more than read. The token itself is never shown."
+    },
+    {
+      "name": "starling_list_cards",
+      "description": "A holder's payment cards: the last four digits, whether each is enabled and which uses (contactless, online, ATM...) are switched on."
+    }
+  ],
   "tools_generated": true,
   "prompts": [],
   "keywords": [

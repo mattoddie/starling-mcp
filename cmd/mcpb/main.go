@@ -169,7 +169,7 @@ func generate(m *object) (int, int, error) {
 	if err != nil {
 		return 0, 0, fmt.Errorf("the manifest's default settings don't start the server: %w", err)
 	}
-	server := tools.NewServer(cfg.Tools, nil)
+	server := tools.NewServer(tools.NewHolders(cfg.Starling), cfg.Tools, nil)
 	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()
 	if _, err := server.Connect(ctx, st, nil); err != nil {

@@ -115,7 +115,7 @@ func main() {
 	flag.Parse()
 
 	registered := map[string]tools.Info{}
-	server := tools.NewServer(config.AllTools(), registered)
+	server := tools.NewServer(nil, config.AllTools(), registered)
 	st, ct := mcp.NewInMemoryTransports()
 	ctx := context.Background()
 	if _, err := server.Connect(ctx, st, nil); err != nil {

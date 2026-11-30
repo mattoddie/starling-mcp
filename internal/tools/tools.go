@@ -29,6 +29,8 @@ func (g Gate) String() string {
 type Context struct {
 	Server *mcp.Server
 	config.Tools
+	// Holders are the configured account holders.
+	Holders *Holders
 	// Registered records each registered tool's toolset and gate, for the docs generator.
 	Registered map[string]Info
 	// audit is the audit log, or nil when STARLING_AUDIT_LOG is unset.
