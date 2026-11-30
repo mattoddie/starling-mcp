@@ -45,6 +45,8 @@ func registerRaw(c *Context) {
 				out["note"] = fmt.Sprintf("the response is binary (%d bytes) and is not shown", len(body))
 				return out, nil
 			}
+			// The client redacts text types only; anything shown here is redacted whatever its type.
+			body = []byte(c.Holders.Redact(string(h.Client().RedactBody(body))))
 			if len(body) > maxRawBytes {
 				cut := body[:maxRawBytes]
 				for !utf8.Valid(cut) {

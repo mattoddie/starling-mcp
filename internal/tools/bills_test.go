@@ -2,6 +2,8 @@ package tools
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -250,5 +252,19 @@ func TestRawCapsOutput(t *testing.T) {
 	text, isErr := rawTool(t, h, map[string]any{"path": "/api/v2/accounts/x/feed-export", "query": map[string]string{"start": "2026-01-01"}})
 	if isErr || !strings.Contains(text, "was cut at") || len(text) > 1<<21 {
 		t.Errorf("%v %d %.200s", isErr, len(text), text)
+	}
+}
+
+func TestRawRedactsNonTextBodies(t *testing.T) {
+	const token = "personal-token-0123456789"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Write([]byte("echo " + strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") + " " + `personal-token-0123456789`))
+	}))
+	defer srv.Close()
+	h := newTestHolders(config.Starling{APIURL: srv.URL, Timeout: time.Second, CacheTTL: time.Minute, Holders: []config.Holder{{Name: "default", Token: token}}})
+	text, isErr := rawTool(t, h, map[string]any{"path": "/api/v2/anything"})
+	if isErr || strings.Contains(text, token) || !strings.Contains(text, "[redacted]") {
+		t.Errorf("%v %s", isErr, text)
 	}
 }

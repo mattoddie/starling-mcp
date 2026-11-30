@@ -64,6 +64,10 @@ func (c *Client) Redact(s string) string {
 	return s
 }
 
+// RedactBody removes the access token, raw or JSON-escaped, from a response
+// body of any type that is about to be shown.
+func (c *Client) RedactBody(data []byte) []byte { return c.redactJSON(data) }
+
 func (c *Client) redactJSON(data []byte) []byte {
 	if len(c.token) <= 8 {
 		return data
