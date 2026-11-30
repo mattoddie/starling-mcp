@@ -4,6 +4,7 @@ package feed
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"sync"
 	"time"
@@ -23,6 +24,8 @@ const recentDays = 7
 type Fetcher interface {
 	Feed(ctx context.Context, accountUID, categoryUID string, from, to time.Time) ([]starling.FeedItem, error)
 }
+
+var errPanicked = errors.New("feed: fetch panicked")
 
 type key struct{ account, category string }
 
@@ -106,15 +109,8 @@ func (c *Cache) Items(ctx context.Context, f Fetcher, accountUID, categoryUID st
 	for {
 		own, wait := c.plan(k, first, last)
 		var retry bool
-		for i, r := range own {
-			got, err := f.Feed(ctx, accountUID, categoryUID, r.from, r.to)
-			c.commit(k, r, got, err)
-			if err != nil {
-				for _, rest := range own[i+1:] { // release the runs we will not fetch
-					c.commit(k, rest, nil, err)
-				}
-				return nil, err
-			}
+		if err := c.fetchRuns(ctx, f, k, own); err != nil {
+			return nil, err
 		}
 		for _, fl := range wait {
 			select {
@@ -147,6 +143,34 @@ func (c *Cache) Items(ctx context.Context, f Fetcher, accountUID, categoryUID st
 		return out[i].UID < out[j].UID
 	})
 	return out, nil
+}
+
+// fetchRuns fetches and commits the runs this call owns. Whatever happens,
+// including a panic in the Fetcher, every run is committed or released so no
+// in-flight marker is left behind for later callers to wait on.
+func (c *Cache) fetchRuns(ctx context.Context, f Fetcher, k key, own []run) error {
+	next := 0 // first run not yet committed
+	defer func() {
+		if p := recover(); p != nil {
+			for _, r := range own[next:] {
+				c.commit(k, r, nil, errPanicked)
+			}
+			panic(p)
+		}
+	}()
+	for ; next < len(own); next++ {
+		r := own[next]
+		got, err := f.Feed(ctx, k.account, k.category, r.from, r.to)
+		c.commit(k, r, got, err)
+		if err != nil {
+			for _, rest := range own[next+1:] { // release the runs we will not fetch
+				c.commit(k, rest, nil, err)
+			}
+			next = len(own)
+			return err
+		}
+	}
+	return nil
 }
 
 // plan finds the stale days in [first, last]. Contiguous stale days nobody is

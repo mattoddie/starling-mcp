@@ -3,6 +3,7 @@ package feed
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -68,15 +69,9 @@ func TestFetchesOnlyMissingDays(t *testing.T) {
 	now := day(2026, 11, 30).Add(10 * time.Hour)
 	c := newCache(time.Hour, 0, &now)
 	f := &fakeFetcher{respond: func(_, _ string, from, to time.Time) []starling.FeedItem { return itemsIn(from, to) }}
-	ctx := context.Background()
 
-	if _, err := c.Items(ctx, f, "a", "c", day(2026, 1, 1), day(2026, 1, 4)); err != nil {
-		t.Fatal(err)
-	}
-	got, err := c.Items(ctx, f, "a", "c", day(2026, 1, 2), day(2026, 1, 6))
-	if err != nil {
-		t.Fatal(err)
-	}
+	mustItems(t, c, f, "a", "c", day(2026, 1, 1), day(2026, 1, 4))
+	got := mustItems(t, c, f, "a", "c", day(2026, 1, 2), day(2026, 1, 6))
 	if len(f.calls) != 2 {
 		t.Fatalf("calls = %d, want 2", len(f.calls))
 	}
@@ -87,8 +82,9 @@ func TestFetchesOnlyMissingDays(t *testing.T) {
 		t.Errorf("items = %d, want 4 (2-5 Jan)", len(got))
 	}
 	// Fully covered window: no further fetch.
-	if _, err := c.Items(ctx, f, "a", "c", day(2026, 1, 2), day(2026, 1, 6)); err != nil || len(f.calls) != 2 {
-		t.Errorf("covered window refetched: calls=%d err=%v", len(f.calls), err)
+	mustItems(t, c, f, "a", "c", day(2026, 1, 2), day(2026, 1, 6))
+	if len(f.calls) != 2 {
+		t.Errorf("covered window refetched: calls=%d", len(f.calls))
 	}
 }
 
@@ -103,18 +99,14 @@ func TestPendingSettlesAtNewAmount(t *testing.T) {
 		}
 		return []starling.FeedItem{item("tx1", at, 1250, "SETTLED", at.Add(time.Hour))}
 	}}
-	ctx := context.Background()
 	from, to := day(2026, 11, 29), day(2026, 11, 30)
 
-	if got, _ := c.Items(ctx, f, "a", "c", from, to); len(got) != 1 || got[0].Amount.MinorUnits != 1000 || got[0].Status != "PENDING" {
+	if got := mustItems(t, c, f, "a", "c", from, to); len(got) != 1 || got[0].Amount.MinorUnits != 1000 || got[0].Status != "PENDING" {
 		t.Fatalf("first = %+v", got)
 	}
 	phase = 1
 	now = now.Add(time.Hour + time.Minute)
-	got, err := c.Items(ctx, f, "a", "c", from, to)
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := mustItems(t, c, f, "a", "c", from, to)
 	if len(got) != 1 || got[0].Amount.MinorUnits != 1250 || got[0].Status != "SETTLED" {
 		t.Fatalf("after TTL = %+v, want one settled 1250", got)
 	}
@@ -124,17 +116,16 @@ func TestRecentDaysRefreshSooner(t *testing.T) {
 	now := day(2026, 11, 30).Add(10 * time.Hour)
 	c := newCache(time.Hour, 0, &now)
 	f := &fakeFetcher{}
-	ctx := context.Background()
 	recent := [2]time.Time{day(2026, 11, 29), day(2026, 11, 30)}
 	old := [2]time.Time{day(2026, 6, 1), day(2026, 6, 2)}
-	c.Items(ctx, f, "a", "c", recent[0], recent[1])
-	c.Items(ctx, f, "a", "c", old[0], old[1])
+	mustItems(t, c, f, "a", "c", recent[0], recent[1])
+	mustItems(t, c, f, "a", "c", old[0], old[1])
 	now = now.Add(15 * time.Minute) // > ttl/5, < ttl
-	c.Items(ctx, f, "a", "c", old[0], old[1])
+	mustItems(t, c, f, "a", "c", old[0], old[1])
 	if f.count() != 2 {
 		t.Fatalf("old day refetched before ttl: calls=%d", f.count())
 	}
-	c.Items(ctx, f, "a", "c", recent[0], recent[1])
+	mustItems(t, c, f, "a", "c", recent[0], recent[1])
 	if f.count() != 3 {
 		t.Fatalf("recent day not refreshed after ttl/5: calls=%d", f.count())
 	}
@@ -144,16 +135,15 @@ func TestTTLExpiry(t *testing.T) {
 	now := day(2026, 11, 30).Add(10 * time.Hour)
 	c := newCache(time.Hour, 0, &now)
 	f := &fakeFetcher{}
-	ctx := context.Background()
 	from, to := day(2026, 3, 1), day(2026, 3, 3)
-	c.Items(ctx, f, "a", "c", from, to)
+	mustItems(t, c, f, "a", "c", from, to)
 	now = now.Add(59 * time.Minute)
-	c.Items(ctx, f, "a", "c", from, to)
+	mustItems(t, c, f, "a", "c", from, to)
 	if f.count() != 1 {
 		t.Fatalf("refetched before ttl: %d", f.count())
 	}
 	now = now.Add(2 * time.Minute)
-	c.Items(ctx, f, "a", "c", from, to)
+	mustItems(t, c, f, "a", "c", from, to)
 	if f.count() != 2 {
 		t.Fatalf("not refetched after ttl: %d", f.count())
 	}
@@ -166,19 +156,18 @@ func TestEviction(t *testing.T) {
 	now := day(2026, 11, 30).Add(10 * time.Hour)
 	c := newCache(time.Hour, 5, &now)
 	f := &fakeFetcher{respond: func(_, _ string, from, to time.Time) []starling.FeedItem { return itemsIn(from, to) }}
-	ctx := context.Background()
 	from, to := day(2026, 1, 1), day(2026, 1, 4) // 3 items per category
 
-	c.Items(ctx, f, "a", "one", from, to)
-	c.Items(ctx, f, "a", "two", from, to) // 6 > 5: evicts "one"
+	mustItems(t, c, f, "a", "one", from, to)
+	mustItems(t, c, f, "a", "two", from, to) // 6 > 5: evicts "one"
 	if f.count() != 2 {
 		t.Fatal("setup")
 	}
-	c.Items(ctx, f, "a", "two", from, to)
+	mustItems(t, c, f, "a", "two", from, to)
 	if f.count() != 2 {
 		t.Errorf("most recent category was evicted")
 	}
-	c.Items(ctx, f, "a", "one", from, to)
+	mustItems(t, c, f, "a", "one", from, to)
 	if f.count() != 3 {
 		t.Errorf("LRU category not evicted: calls=%d", f.count())
 	}
@@ -188,7 +177,6 @@ func TestConcurrentItems(t *testing.T) {
 	now := day(2026, 11, 30).Add(10 * time.Hour)
 	c := newCache(time.Hour, 0, &now)
 	f := &fakeFetcher{respond: func(_, _ string, from, to time.Time) []starling.FeedItem { return itemsIn(from, to) }}
-	ctx := context.Background()
 
 	var wg sync.WaitGroup
 	errs := make(chan string, 64)
@@ -198,7 +186,7 @@ func TestConcurrentItems(t *testing.T) {
 			defer wg.Done()
 			from := day(2026, 2, 1+i%5)
 			to := day(2026, 2, 11)
-			got, err := c.Items(ctx, f, "a", "c", from, to)
+			got, err := c.Items(context.Background(), f, "a", "c", from, to)
 			if err != nil {
 				errs <- err.Error()
 				return
@@ -213,7 +201,7 @@ func TestConcurrentItems(t *testing.T) {
 	for e := range errs {
 		t.Error(e)
 	}
-	// Fetches are serialised, so each day (1-10 Feb) is fetched exactly once.
+	// Concurrent calls share in-flight fetches, so each day (1-10 Feb) is fetched exactly once.
 	days := 0
 	for _, w := range f.calls {
 		days += int(w.to.Sub(w.from).Round(24*time.Hour) / (24 * time.Hour))
@@ -373,23 +361,29 @@ func TestCacheHitNotBlockedBySlowFetch(t *testing.T) {
 	go func() { _, err := c.Items(context.Background(), f, "a", "slow", from, to); done <- err }()
 	<-entered
 
-	hit := make(chan int, 1)
+	hit := make(chan error, 1)
 	go func() {
-		got, _ := c.Items(context.Background(), f, "a", "fast", from, to)
-		hit <- len(got)
+		got, err := c.Items(context.Background(), f, "a", "fast", from, to)
+		if err == nil && len(got) != 3 {
+			err = fmt.Errorf("hit items = %d, want 3", len(got))
+		}
+		hit <- err
 	}()
 	select {
-	case n := <-hit:
-		if n != 3 {
-			t.Errorf("hit items = %d", n)
+	case err := <-hit:
+		if err != nil {
+			t.Error(err)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("cache hit blocked behind a slow fetch on another key")
 	}
-	other := make(chan struct{})
-	go func() { mustItems(t, c, f, "b", "fast", from, to); close(other) }()
+	other := make(chan error, 1)
+	go func() { _, err := c.Items(context.Background(), f, "b", "fast", from, to); other <- err }()
 	select {
-	case <-other:
+	case err := <-other:
+		if err != nil {
+			t.Error(err)
+		}
 	case <-time.After(time.Second):
 		t.Fatal("fetch on another key blocked behind a slow fetch")
 	}
@@ -428,5 +422,46 @@ func TestCancelledWaiterReturnsPromptly(t *testing.T) {
 	}
 	if f.count() != 1 {
 		t.Errorf("calls = %d, want 1 (waiter must not refetch)", f.count())
+	}
+}
+
+func TestPanickingFetcherReleasesInflight(t *testing.T) {
+	now := day(2026, 11, 30).Add(10 * time.Hour)
+	c := newCache(time.Hour, 0, &now)
+	f := &fakeFetcher{respond: func(_, _ string, from, to time.Time) []starling.FeedItem { return itemsIn(from, to) }}
+	panicking := true
+	f.hook = func(_ context.Context, n int, _, _ string, _, _ time.Time) error {
+		if panicking && n == 2 { // call 1 warms 3 Jan; call 2 is run [1,3)
+			panic("boom")
+		}
+		return nil
+	}
+	mustItems(t, c, f, "a", "c", day(2026, 1, 3), day(2026, 1, 4))
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("panic was swallowed")
+			}
+		}()
+		c.Items(context.Background(), f, "a", "c", day(2026, 1, 1), day(2026, 1, 6))
+	}()
+	panicking = false
+
+	type result struct {
+		n   int
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		got, err := c.Items(context.Background(), f, "a", "c", day(2026, 1, 1), day(2026, 1, 6))
+		done <- result{len(got), err}
+	}()
+	select {
+	case r := <-done:
+		if r.err != nil || r.n != 5 {
+			t.Errorf("items = %d err = %v, want 5 items", r.n, r.err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("later call blocked on a leaked in-flight marker")
 	}
 }
