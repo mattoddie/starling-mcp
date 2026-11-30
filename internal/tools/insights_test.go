@@ -618,3 +618,21 @@ func TestEmptyAccount(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryPaddingStaysWithinTheWindow(t *testing.T) {
+	h := insightHolders(t, synth.Business, "BUSINESS", nil)
+	// Exactly six years, the most one request may cover: the extra history
+	// the tools fetch before the period must not push it over.
+	six := "2020-12-01..2026-11-30"
+	for _, tool := range []string{"starling_owner_pay", "starling_balance_history", "starling_find_unusual"} {
+		if text, isErr := callTool(t, connect(t, NewServer(h, config.AllTools(), nil)), tool, map[string]any{"period": six}); isErr {
+			t.Errorf("%s over six years: %s", tool, text)
+		}
+	}
+	if text, isErr := callTool(t, connect(t, NewServer(h, config.AllTools(), nil)), "starling_owner_pay", map[string]any{"period": "2020-11-30..2026-11-30"}); !isErr || !strings.Contains(text, "at most 6 years") {
+		t.Errorf("longer than six years: %v %s", isErr, text)
+	}
+	if text, isErr := callTool(t, connect(t, NewServer(h, config.AllTools(), nil)), "starling_balance_history", map[string]any{"period": "2020-11-01..2020-12-31"}); !isErr || !strings.Contains(text, "at most 6 years") {
+		t.Errorf("balance before the window: %v %s", isErr, text)
+	}
+}

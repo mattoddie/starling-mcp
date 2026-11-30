@@ -121,6 +121,21 @@ func historyDays(n int) (int, error) {
 	return n, nil
 }
 
+// padFrom is where to start fetching for a period [from, to) that needs some
+// history before it (padded, at or before from): as far back as padded, but
+// not so far that the whole window exceeds the 6-year limit. A period that is
+// itself too long is left for Txns to refuse.
+func padFrom(padded, from, to time.Time) time.Time {
+	limit := to.AddDate(-maxWindowYears, 0, 0)
+	switch {
+	case !padded.Before(limit):
+		return padded
+	case from.Before(limit):
+		return from
+	}
+	return limit
+}
+
 // periodDates shows a half-open period as its first and last day.
 func periodDates(p analysis.Period) map[string]any {
 	return map[string]any{"label": p.Label, "from": ukDate(p.From), "to": ukDate(p.To.AddDate(0, 0, -1))}
@@ -718,7 +733,7 @@ func (c *Context) ownerPay(ctx context.Context, in ownerPayIn) (any, error) {
 	if ah.Type == "BUSINESS" || ah.Type == "SOLE_TRADER" {
 		side = "business"
 	}
-	txns, err := ins.txnsIn(ctx, in.Account, p.From.AddDate(0, -ownerPayHistory, 0), p.To)
+	txns, err := ins.txnsIn(ctx, in.Account, padFrom(p.From.AddDate(0, -ownerPayHistory, 0), p.From, p.To), p.To)
 	if err != nil {
 		return nil, err
 	}
@@ -771,6 +786,9 @@ func (c *Context) balanceHistory(ctx context.Context, in balanceIn) (any, error)
 	if !p.From.Before(today.AddDate(0, 0, 1)) {
 		return nil, errors.New("the period is in the future: balances can only be rebuilt for days up to today")
 	}
+	if p.From.Before(today.AddDate(-maxWindowYears, 0, 1)) {
+		return nil, fmt.Errorf("the period starts too long ago: balances are rebuilt back from today, so they go back at most %d years", maxWindowYears)
+	}
 	last := p.To.AddDate(0, 0, -1)
 	if last.After(today) {
 		last = today
@@ -790,7 +808,7 @@ func (c *Context) balanceHistory(ctx context.Context, in balanceIn) (any, error)
 			return nil, err
 		}
 		// Everything settled from the start of the period to now: the balance is walked back from today.
-		txns, err := ins.txnsIn(ctx, a.UID, p.From.AddDate(0, 0, -7), today.AddDate(0, 0, 1))
+		txns, err := ins.txnsIn(ctx, a.UID, padFrom(p.From.AddDate(0, 0, -7), p.From, today.AddDate(0, 0, 1)), today.AddDate(0, 0, 1))
 		if err != nil {
 			return nil, err
 		}
@@ -834,7 +852,7 @@ func (c *Context) findUnusual(ctx context.Context, in unusualIn) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	all, err := ins.txnsIn(ctx, in.Account, p.From.AddDate(0, 0, -unusualHistoryDays), p.To)
+	all, err := ins.txnsIn(ctx, in.Account, padFrom(p.From.AddDate(0, 0, -unusualHistoryDays), p.From, p.To), p.To)
 	if err != nil {
 		return nil, err
 	}
