@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"time"
 
@@ -18,18 +19,24 @@ type Finding struct {
 	Txn     ledger.Txn
 	Detail  string
 	Related []string
+	// Severity ranks findings: for a large payment the ratio of its amount to
+	// the threshold it crossed; fixed for the other kinds (duplicate 10,
+	// first-time-merchant 5 plus a point per tenfold over the minimum, price-rise 1, fx-fee 0.5).
+	Severity float64
 }
 
 const (
 	duplicateWindow  = 10 * time.Minute
-	firstTimeMinimum = 5000 // minor units: smaller one-off merchants are noise
+	duplicateMinimum = 100 // minor units: only pennies-apart repeats of tiny amounts are ignored
+	refundWindow     = 60 * 24 * time.Hour
+	firstTimeMinimum = 5000 // minor units of the account currency: smaller one-off merchants are noise
 	merchantMinPrior = 4
 	categoryMinPrior = 10
-	// A payment must be at least this big to count as large: a weekly shop that
-	// runs three times its median is ordinary.
-	largeMinimum     = 50000
-	overallMinPrior  = 30   // a category with little history is judged against all spending
-	duplicateMinimum = 1000 // two coffees in a row are not worth a warning
+	// A payment must be at least this big to count as large: a coffee that runs
+	// three times its median is ordinary.
+	largeMinimum = 5000
+	// A stream's own payments vary within this fraction of its typical amount.
+	streamBand = 0.15
 	// First-time merchants are only meaningful once there is this much history.
 	firstTimeHistory = 30 * 24 * time.Hour
 )
@@ -37,14 +44,22 @@ const (
 // FindUnusual finds payments in p that look wrong: much larger than usual for
 // the merchant or category, a first sizeable payment to a merchant, a
 // possible duplicate charge, a foreign currency fee, or a recurring price
-// rise. txns are the transactions examined; history is what came before, and
-// both are used to judge what is usual. Findings are ordered by time.
+// rise. txns are the transactions examined; history is what came before. Each
+// payment is judged only against payments before it, so a finding never
+// depends on the future. Findings are ordered by Severity, highest first (then
+// by time); callers should cap how many they show.
 //
-// A payment gets one finding. A duplicate wins over a large payment, which
-// wins over a first-time merchant, which wins over an fx fee. Recurring
-// streams are not judged as large or first-time (their price rises are
-// reported from recurring). A duplicate whose money came back (a refund of the
-// same amount from the same merchant afterwards) is not flagged.
+// A payment gets one finding. A duplicate wins over a first-time merchant,
+// which wins over a large payment (a big first payment to a new merchant is
+// reported as the new merchant), which wins over an fx fee. Duplicates need
+// both payments settled and at least one pound (minor units 100); a
+// duplicate is not flagged when a refund of the same amount from the same
+// merchant follows within 60 days (each refund covers one pair). A large
+// payment must also be at least 5000 minor units and is not flagged when it
+// lies within a recurring stream's own amount band (its typical amount +-15%).
+// First-time merchants need 5000 minor units, no earlier payment to the
+// merchant (other than small ones in the previous day, as in card testing) and at least 30 days of history. Amounts are in the account's
+// currency. Large and first-time findings skip REFUNDED purchases.
 func FindUnusual(txns []ledger.Txn, history []ledger.Txn, p Period, recurring []Recurring) []Finding {
 	all := make([]ledger.Txn, 0, len(txns)+len(history))
 	seen := map[string]bool{}
@@ -57,20 +72,19 @@ func FindUnusual(txns []ledger.Txn, history []ledger.Txn, p Period, recurring []
 	}
 	sort.SliceStable(all, func(i, j int) bool { return localOf(all[i]).Before(localOf(all[j])) })
 
-	stream := map[string]bool{}
+	streams := map[string][]int64{} // merchant key -> typical amounts of its streams
 	for _, r := range recurring {
-		stream[ledger.MerchantKey(r.Counterparty)] = true
+		k := ledger.MerchantKey(r.Counterparty)
+		streams[k] = append(streams[k], r.Typical.MinorUnits)
 	}
 
 	merchants := map[string][]int{}  // merchant key -> indexes into all, in time order
 	categories := map[string][]int{} // category -> indexes
-	var every []int
-	refunds := map[string][]int{} // merchant key -> refund indexes
+	refunds := map[string][]int{}    // merchant key -> refund indexes
 	for i, t := range all {
 		k := ledger.MerchantKey(t.CounterPartyName)
 		switch {
 		case isOutSpend(t):
-			every = append(every, i)
 			merchants[k] = append(merchants[k], i)
 			categories[t.SpendingCategory] = append(categories[t.SpendingCategory], i)
 		case t.Class == ledger.Refund && t.Direction == "IN":
@@ -81,6 +95,7 @@ func FindUnusual(txns []ledger.Txn, history []ledger.Txn, p Period, recurring []
 	if len(all) > 0 {
 		earliest = localOf(all[0])
 	}
+	usedRefund := map[int]bool{}
 
 	var out []Finding
 	for i, t := range all {
@@ -89,22 +104,24 @@ func FindUnusual(txns []ledger.Txn, history []ledger.Txn, p Period, recurring []
 			continue
 		}
 		k := ledger.MerchantKey(t.CounterPartyName)
-		if f, ok := duplicate(all, merchants[k], refunds[k], i); ok {
+		if f, ok := duplicate(all, merchants[k], refunds[k], usedRefund, i); ok {
 			out = append(out, f)
 			continue
 		}
-		if !stream[k] && t.Status != "REFUNDED" { // money already back is not worth a look
-			if f, ok := large(all, merchants[k], categories[t.SpendingCategory], every, i); ok {
-				out = append(out, f)
-				continue
-			}
+		if t.Status != "REFUNDED" { // money already back is not worth a look
 			if f, ok := firstTime(all, merchants[k], i, earliest); ok {
 				out = append(out, f)
 				continue
 			}
+			if !inBand(streams[k], t.Amount.MinorUnits) {
+				if f, ok := large(all, merchants[k], categories[t.SpendingCategory], i); ok {
+					out = append(out, f)
+					continue
+				}
+			}
 		}
-		if t.TotalFees.MinorUnits > 0 {
-			out = append(out, Finding{Kind: "fx-fee", Txn: t, Detail: fmt.Sprintf("%s paid in %s with a %s card fee (%s charged)",
+		if t.TotalFees.MinorUnits > 0 && t.SourceAmount.Currency != "" && t.SourceAmount.Currency != t.Amount.Currency {
+			out = append(out, Finding{Kind: "fx-fee", Txn: t, Severity: 0.5, Detail: fmt.Sprintf("%s paid in %s with a %s card fee (%s charged)",
 				t.CounterPartyName, t.SourceAmount.Currency, t.TotalFees, t.Amount)})
 		}
 	}
@@ -113,13 +130,32 @@ func FindUnusual(txns []ledger.Txn, history []ledger.Txn, p Period, recurring []
 			if c.Date.Before(p.From) || !c.Date.Before(p.To) {
 				continue
 			}
-			f := Finding{Kind: "price-rise", Detail: fmt.Sprintf("%s went from %s to %s (%+.1f%%)", r.Counterparty, c.From, c.To, c.ChangePct)}
+			f := Finding{Kind: "price-rise", Severity: 1, Detail: fmt.Sprintf("%s went from %s to %s (%+.1f%%)", r.Counterparty, c.From, c.To, c.ChangePct)}
 			f.Txn = changeTxn(all, r.Counterparty, c.Date)
 			out = append(out, f)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return localOf(out[i].Txn).Before(localOf(out[j].Txn)) })
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Severity != out[j].Severity {
+			return out[i].Severity > out[j].Severity
+		}
+		return localOf(out[i].Txn).Before(localOf(out[j].Txn))
+	})
 	return out
+}
+
+// inBand says whether amt is within a stream's usual amounts.
+func inBand(typical []int64, amt int64) bool {
+	for _, ty := range typical {
+		d := float64(ty) * streamBand
+		if d < clusterMin {
+			d = clusterMin
+		}
+		if math.Abs(float64(amt-ty)) <= d {
+			return true
+		}
+	}
+	return false
 }
 
 func isOutSpend(t ledger.Txn) bool {
@@ -140,7 +176,7 @@ func changeTxn(all []ledger.Txn, name string, date time.Time) ledger.Txn {
 	return t
 }
 
-func duplicate(all []ledger.Txn, same, refunds []int, i int) (Finding, bool) {
+func duplicate(all []ledger.Txn, same, refunds []int, used map[int]bool, i int) (Finding, bool) {
 	t := all[i]
 	if t.Pending || t.Status != "SETTLED" || t.Amount.MinorUnits < duplicateMinimum {
 		return Finding{}, false
@@ -155,11 +191,13 @@ func duplicate(all []ledger.Txn, same, refunds []int, i int) (Finding, bool) {
 			continue
 		}
 		for _, r := range refunds {
-			if all[r].Amount == t.Amount && all[r].TransactionTime.After(t.TransactionTime) {
+			back := all[r].TransactionTime.Sub(t.TransactionTime)
+			if !used[r] && all[r].Amount == t.Amount && back > 0 && back <= refundWindow {
+				used[r] = true
 				return Finding{}, false
 			}
 		}
-		return Finding{Kind: "possible-duplicate", Txn: t, Related: []string{o.UID},
+		return Finding{Kind: "possible-duplicate", Txn: t, Severity: 10, Related: []string{o.UID},
 			Detail: fmt.Sprintf("%s charged %s twice within %d minutes", t.CounterPartyName, t.Amount, int(gap.Minutes()))}, true
 	}
 	return Finding{}, false
@@ -190,27 +228,22 @@ func threshold(a []int64) int64 {
 	return max(3*med, med+4*median(dev))
 }
 
-func large(all []ledger.Txn, merchant, category, every []int, i int) (Finding, bool) {
+func large(all []ledger.Txn, merchant, category []int, i int) (Finding, bool) {
 	t := all[i]
 	amt := t.Amount.MinorUnits
+	if amt < largeMinimum {
+		return Finding{}, false
+	}
 	if a := priorAmounts(all, merchant, i); len(a) >= merchantMinPrior {
-		if th := threshold(a); amt > th && amt >= largeMinimum {
-			return Finding{Kind: "large-for-merchant", Txn: t,
+		if th := threshold(a); amt > th {
+			return Finding{Kind: "large-for-merchant", Txn: t, Severity: float64(amt) / float64(max(th, 1)),
 				Detail: fmt.Sprintf("%s paid %s; usually about %s", t.CounterPartyName, t.Amount, starling.Money{Currency: t.Amount.Currency, MinorUnits: median(a)})}, true
 		}
 	}
-	label := t.SpendingCategory + " payment"
-	a := priorAmounts(all, category, i)
-	if len(a) < categoryMinPrior {
-		a, label = priorAmounts(all, every, i), "payment"
-		if len(a) < overallMinPrior {
-			return Finding{}, false
-		}
-	}
-	{
-		if th := threshold(a); amt > th && amt >= largeMinimum {
-			return Finding{Kind: "large-for-category", Txn: t,
-				Detail: fmt.Sprintf("%s paid %s; the usual %s is about %s", t.CounterPartyName, t.Amount, label, starling.Money{Currency: t.Amount.Currency, MinorUnits: median(a)})}, true
+	if a := priorAmounts(all, category, i); len(a) >= categoryMinPrior {
+		if th := threshold(a); amt > th {
+			return Finding{Kind: "large-for-category", Txn: t, Severity: float64(amt) / float64(max(th, 1)),
+				Detail: fmt.Sprintf("%s paid %s; the usual %s payment is about %s", t.CounterPartyName, t.Amount, t.SpendingCategory, starling.Money{Currency: t.Amount.Currency, MinorUnits: median(a)})}, true
 		}
 	}
 	return Finding{}, false
@@ -218,17 +251,20 @@ func large(all []ledger.Txn, merchant, category, every []int, i int) (Finding, b
 
 func firstTime(all []ledger.Txn, merchant []int, i int, earliest time.Time) (Finding, bool) {
 	t := all[i]
-	if t.Amount.MinorUnits < firstTimeMinimum || t.Amount.Currency != "GBP" {
+	if t.Amount.MinorUnits < firstTimeMinimum {
 		return Finding{}, false
 	}
 	if localOf(t).Sub(earliest) < firstTimeHistory {
 		return Finding{}, false // too little history to say it is new
 	}
 	for _, j := range merchant {
-		if j != i {
-			return Finding{}, false // seen before, or since: not a one-off
+		// An earlier payment to the merchant means it is not new, unless it is
+		// card testing: small payments in the day before this one.
+		o := all[j]
+		if j < i && (o.Amount.MinorUnits >= firstTimeMinimum || t.TransactionTime.Sub(o.TransactionTime) > 24*time.Hour) {
+			return Finding{}, false
 		}
 	}
-	return Finding{Kind: "first-time-merchant", Txn: t,
+	return Finding{Kind: "first-time-merchant", Txn: t, Severity: 5 + math.Log10(float64(t.Amount.MinorUnits)/firstTimeMinimum),
 		Detail: fmt.Sprintf("first payment to %s, %s", t.CounterPartyName, t.Amount)}, true
 }
