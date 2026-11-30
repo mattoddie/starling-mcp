@@ -33,7 +33,7 @@ export default defineConfig({
         { tag: "link", attrs: { rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: true } },
         {
           tag: "link",
-          attrs: { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" },
+          attrs: { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=JetBrains+Mono:wght@400;500;700&family=Libre+Franklin:wght@400;500;600;700&display=swap" },
         },
         { tag: "meta", attrs: { property: "og:image", content: `${SITE}/og.png` } },
         { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },

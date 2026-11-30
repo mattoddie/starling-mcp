@@ -1,25 +1,154 @@
-/* Starlight theme tuned to the starling-mcp brand (teal → indigo). */
+/* Starlight, printed on the landing page's stationery: cream paper, navy ink and banknote green in the
+   light theme, and an "after hours" ink-on-navy version in the dark one. */
 :root {
-  --sl-color-accent-low: #0b2f33;
-  --sl-color-accent: #2dd4bf;
-  --sl-color-accent-high: #99f6e4;
-  --sl-font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --sl-font: "Libre Franklin", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --sl-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sm-display: "DM Serif Display", Georgia, "Times New Roman", serif;
+  --sm-red: #ef8a80;
+
+  /* Dark: after hours. */
+  --sl-color-accent-low: #1f3a2e;
+  --sl-color-accent: #8cc7a1;
+  --sl-color-accent-high: #d4ecdb;
+  --sl-color-white: #f3eddf;
+  --sl-color-gray-1: #e4dccb;
+  --sl-color-gray-2: #c4bca9;
+  --sl-color-gray-3: #948d7e;
+  --sl-color-gray-4: #5c6274;
+  --sl-color-gray-5: #333c50;
+  --sl-color-gray-6: #1d2639;
+  --sl-color-black: #121a2a;
 }
 
 :root[data-theme="light"] {
-  --sl-color-accent-low: #ccfbf1;
-  --sl-color-accent: #0f766e;
-  --sl-color-accent-high: #134e4a;
+  /* Light: the printed statement. */
+  --sm-red: #b3261e;
+  --sl-color-accent-low: #dfe8d6;
+  --sl-color-accent: #2f6b4f;
+  --sl-color-accent-high: #1d4532;
+  --sl-color-white: #1b2a41;
+  --sl-color-gray-1: #26354c;
+  --sl-color-gray-2: #3c4a62;
+  --sl-color-gray-3: #5b6577;
+  --sl-color-gray-4: #9a9686;
+  --sl-color-gray-5: #d6ccb4;
+  --sl-color-gray-6: #e9e1cd;
+  --sl-color-gray-7: #f0e9d9;
+  --sl-color-black: #f6f1e5;
+}
+
+/* A little paper grain under the light theme. */
+:root[data-theme="light"] body {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35  0 0 0 0 .29  0 0 0 0 .18  0 0 0 .35 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* The header gets the statement's double rule. */
+header.header {
+  border-bottom: 3px double var(--sl-color-gray-4);
 }
 
 .site-title {
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-family: var(--sm-display);
+  font-weight: 400;
+  font-size: 1.45rem;
+  letter-spacing: 0.005em;
+  color: var(--sl-color-white);
 }
 
-/* The tool reference has wide argument tables; let them scroll. */
+/* The logo, reprinted in banknote ink to match the page. */
+.site-title img {
+  filter: hue-rotate(-40deg) saturate(0.55);
+}
+
+.sl-markdown-content h1,
+.sl-markdown-content h2,
+.sl-markdown-content h3,
+h1#_top {
+  font-family: var(--sm-display);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+h1#_top {
+  font-size: clamp(2.3rem, 5vw, 3.2rem);
+}
+
+/* Section headings are ruled off, like a statement. */
+.sl-markdown-content h2 {
+  border-bottom: 1px solid var(--sl-color-gray-5);
+  padding-bottom: 0.3em;
+}
+
+.sl-markdown-content h4,
+.sl-markdown-content h5 {
+  font-size: 0.8rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--sl-color-accent);
+}
+
+.sl-markdown-content a {
+  text-underline-offset: 3px;
+}
+
+/* Tables read as ledgers: small-caps headings, ruled rows, tabular figures. */
 .sl-markdown-content table {
   display: block;
   overflow-x: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.sl-markdown-content th {
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sl-color-gray-3);
+  border-bottom: 2px solid var(--sl-color-gray-2);
+}
+
+.sl-markdown-content :not(pre) > code {
+  border-radius: 2px;
+}
+
+/* Asides as stamped notices. */
+.starlight-aside {
+  border-radius: 0;
+}
+
+.starlight-aside--danger {
+  --sl-color-asides-border: var(--sm-red);
+}
+
+/* Sidebar: the current page is marked like a highlighted statement line. */
+.sidebar-content a[aria-current="page"] {
+  border-radius: 0;
+  border-left: 4px solid var(--sl-color-accent-high);
+}
+
+.sl-badge {
+  border-radius: 2px;
+  font-family: var(--sl-font-mono);
+}
+
+.sl-badge.note,
+.sl-badge.default {
+  background: var(--sl-color-accent);
+  border-color: var(--sl-color-accent);
+  color: var(--sl-color-black);
+}
+
+/* Buttons on the docs splash and elsewhere: ink blocks with a green offset shadow. */
+.sl-link-button {
+  border-radius: 3px;
+}
+
+.sl-link-button.primary {
+  background: var(--sl-color-white);
+  border-color: var(--sl-color-white);
+  color: var(--sl-color-black);
+  box-shadow: 3px 3px 0 var(--sl-color-accent);
+}
+
+:focus-visible {
+  outline-color: var(--sl-color-accent);
 }
