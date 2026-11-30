@@ -147,6 +147,21 @@ func TestPromptsListed(t *testing.T) {
 	}
 }
 
+func TestBusinessMonthEndDefaultReadsAsLastMonth(t *testing.T) {
+	for _, p := range prompts {
+		if p.name != "business_month_end" {
+			continue
+		}
+		text, err := p.text(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(text, "for last-month") || !strings.Contains(text, "for last month (period last-month)") {
+			t.Errorf("default month: %s", text)
+		}
+	}
+}
+
 func TestPromptPeriodsParse(t *testing.T) {
 	promptNow = func() time.Time { return time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC) }
 	t.Cleanup(func() { promptNow = time.Now })

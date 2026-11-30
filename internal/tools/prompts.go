@@ -91,13 +91,17 @@ Report: when payday is expected, my balance now, what is due before then (with d
 		},
 		text: func(a map[string]string) (string, error) {
 			m, h := or(a["month"], "last-month"), or(a["holder"], "business")
-			return fmt.Sprintf(`Prepare a month-end summary for the business account (holder %[2]s) for %[1]s. Use holder %[2]s on every call.
+			label := m
+			if m == "last-month" {
+				label = "last month (period last-month)"
+			}
+			return fmt.Sprintf(`Prepare a month-end summary for the business account (holder %[2]s) for %[3]s. Use holder %[2]s on every call.
 1. starling_get_overview for balances.
 2. starling_income with period %[1]s: money in from customers.
 3. starling_spending_summary with period %[1]s, group_by category, then group_by merchant.
 4. starling_owner_pay with period %[1]s: director's pay and dividends taken, kept separate from business spending.
 5. starling_list_transactions for the month if I ask about a particular payment, and starling_export_transactions if I want a statement for my bookkeeping.
-Report: income, business spending, owner pay, and the net. Note which payments may carry VAT and anything that needs a receipt or looks uncategorised. The crunch-mcp server can be used alongside this for the bookkeeping itself.`+closing, m, h), nil
+Report: income, business spending, owner pay, and the net. Note which payments may carry VAT and anything that needs a receipt or looks uncategorised. The crunch-mcp server can be used alongside this for the bookkeeping itself.`+closing, m, h, label), nil
 		},
 	},
 	{
