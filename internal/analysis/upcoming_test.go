@@ -297,6 +297,20 @@ func TestNextPayday(t *testing.T) {
 	if p := NextPayday(inc[:1], from); p == nil || p.Source != "Retainer" {
 		t.Errorf("fallback to other kinds: %+v", p)
 	}
+	div := []IncomeStream{
+		{Source: "Salary", Interval: "monthly", Typical: gbp(104800), NextExpected: ukd(2026, 12, 25), Kind: "owner-pay", Confidence: "high"},
+		{Source: "Dividend", Interval: "quarterly", Typical: gbp(840000), NextExpected: ukd(2026, 12, 12), Kind: "owner-pay", Confidence: "high"},
+	}
+	if p := NextPayday(div, from); p == nil || p.Source != "Salary" {
+		t.Errorf("monthly salary must beat a larger quarterly dividend: %+v", p)
+	}
+	if p := NextPayday(div[1:], from); p == nil || p.Source != "Dividend" {
+		t.Errorf("a quarterly dividend alone is payday: %+v", p)
+	}
+	other := append([]IncomeStream{{Source: "Retainer", Interval: "monthly", Typical: gbp(900000), NextExpected: ukd(2026, 12, 3), Kind: "other", Confidence: "high"}}, div[1])
+	if p := NextPayday(other, from); p == nil || p.Source != "Dividend" {
+		t.Errorf("pay kinds come before other kinds even when infrequent: %+v", p)
+	}
 	tie := []IncomeStream{
 		{Source: "Later", Typical: gbp(500), NextExpected: ukd(2026, 12, 26), Kind: "salary"},
 		{Source: "Earlier", Typical: gbp(500), NextExpected: ukd(2026, 12, 24), Kind: "owner-pay"},

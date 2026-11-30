@@ -496,21 +496,24 @@ func sameSlot(a, b time.Time, days int) bool {
 
 func isLastDay(t time.Time) bool { return t.AddDate(0, 0, 1).Day() == 1 }
 
-// NextPayday picks the income stream that says when the next payday is: the
-// largest typical amount among streams expected on or after from (a UK day)
-// with a positive amount and a confidence above low, preferring owner pay and
-// salary over other kinds when there are any, and the earlier date on a tie
-// (so a small salary-labelled side stream never sets payday). It
-// returns nil when no stream qualifies.
+// NextPayday picks the income stream that says when the next payday is, from
+// streams expected on or after from (a UK day) with a positive amount and a
+// confidence above low. Owner pay and salary come before other kinds, and
+// within each, streams paid at most monthly (weekly, fortnightly, four-weekly,
+// monthly) come before less frequent ones, so that a quarterly dividend does
+// not stretch the window while a monthly salary exists. In the first tier with
+// any stream the largest typical amount wins (so a small side stream never
+// sets payday), then the earlier date. It returns nil when no stream qualifies.
 func NextPayday(income []IncomeStream, from time.Time) *IncomeStream {
 	fromD := ukDay(from)
-	var pick func(pay bool) *IncomeStream
-	pick = func(pay bool) *IncomeStream {
+	pick := func(pay, frequent bool) *IncomeStream {
 		var best *IncomeStream
 		for i := range income {
 			s := income[i]
 			isPay := s.Kind == "owner-pay" || s.Kind == "salary"
-			if s.NextExpected.IsZero() || ukDay(s.NextExpected).Before(fromD) || s.Typical.MinorUnits <= 0 || s.Confidence == "low" || (pay && !isPay) {
+			isFrequent := s.Interval == "weekly" || s.Interval == "fortnightly" || s.Interval == "four-weekly" || s.Interval == "monthly"
+			if s.NextExpected.IsZero() || ukDay(s.NextExpected).Before(fromD) || s.Typical.MinorUnits <= 0 || s.Confidence == "low" ||
+				isPay != pay || isFrequent != frequent {
 				continue
 			}
 			if best == nil || s.Typical.MinorUnits > best.Typical.MinorUnits ||
@@ -521,8 +524,10 @@ func NextPayday(income []IncomeStream, from time.Time) *IncomeStream {
 		}
 		return best
 	}
-	if b := pick(true); b != nil {
-		return b
+	for _, t := range [][2]bool{{true, true}, {true, false}, {false, true}, {false, false}} {
+		if b := pick(t[0], t[1]); b != nil {
+			return b
+		}
 	}
-	return pick(false)
+	return nil
 }
