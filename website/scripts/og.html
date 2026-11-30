@@ -1,0 +1,49 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+*{margin:0;box-sizing:border-box}
+body{width:1200px;height:630px;background:#060d17;color:#e8f1f7;font-family:Inter,sans-serif;overflow:hidden;position:relative}
+.bg{position:absolute;inset:0;background:radial-gradient(50% 60% at 15% 20%,rgba(45,212,191,.26),transparent 70%),radial-gradient(45% 55% at 90% 80%,rgba(99,102,241,.3),transparent 70%),radial-gradient(35% 45% at 60% 100%,rgba(14,116,144,.3),transparent 70%)}
+.grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.07) 1px,transparent 1px);background-size:60px 60px;mask-image:radial-gradient(70% 70% at 40% 40%,#000 30%,transparent 85%)}
+.c{position:absolute;inset:0;padding:64px 90px;display:flex;flex-direction:column;justify-content:center}
+.row{display:flex;align-items:center;gap:28px}
+.row svg{flex:none;border-radius:36px;box-shadow:0 20px 50px -12px rgba(45,212,191,.5)}
+.name{font:700 64px Inter,'Helvetica Neue',Arial,sans-serif;letter-spacing:-.02em}
+h1{font:700 80px/1.02 Inter,'Helvetica Neue',Arial,sans-serif;letter-spacing:-.03em;margin-top:36px}
+h1 span{background:linear-gradient(100deg,#99f6e4,#2dd4bf 45%,#818cf8);-webkit-background-clip:text;color:transparent}
+p{font-size:28px;color:#9db2c4;margin-top:26px}
+.tags{display:flex;gap:12px;margin-top:34px}
+.tags b{font:500 20px ui-monospace,monospace;padding:8px 16px;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(255,255,255,.05);color:#99f6e4}
+</style></head><body><div class="bg"></div><div class="grid"></div>
+<div class="c"><div class="row"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="168" height="168" role="img" aria-label="starling-mcp logo">
+  <defs>
+    <linearGradient id="sm-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2DD4BF"/>
+      <stop offset="0.55" stop-color="#0E7490"/>
+      <stop offset="1" stop-color="#312E81"/>
+    </linearGradient>
+    <radialGradient id="sm-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#sm-bg)"/>
+  <circle cx="44" cy="40" r="46" fill="url(#sm-glow)"/>
+  <!-- Spending through a month, as bars. -->
+  <g fill="#FFFFFF" fill-opacity="0.5">
+    <rect x="18" y="82" width="12" height="28" rx="3"/>
+    <rect x="34" y="72" width="12" height="38" rx="3"/>
+    <rect x="50" y="88" width="12" height="22" rx="3"/>
+    <rect x="66" y="64" width="12" height="46" rx="3"/>
+    <rect x="82" y="78" width="12" height="32" rx="3"/>
+    <rect x="98" y="90" width="12" height="20" rx="3"/>
+  </g>
+  <!-- A lens over the bars: it only looks. -->
+  <circle cx="72" cy="52" r="24" fill="#0B1F3A" fill-opacity="0.35" transform="translate(2 3)"/>
+  <circle cx="72" cy="52" r="24" fill="#FFFFFF" fill-opacity="0.14" stroke="#FFFFFF" stroke-width="7"/>
+  <path d="M89 69 L104 84" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
+  <!-- A small bird in the lens: two wing strokes. -->
+  <path d="M60 52 Q66 42 72 50 Q78 42 84 52" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg><div class="name">starling-mcp</div></div>
+<h1>Talk to your <span>money.</span></h1>
+<p>An unofficial, read-only MCP server for Claude and other AI assistants.</p>
+<div class="tags"><b>19 tools</b><b>Spending insights</b><b>Can't move money</b><b>MIT</b></div></div></body></html>

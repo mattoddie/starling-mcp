@@ -1,0 +1,940 @@
+---
+import logo from "../../../docs/assets/logo.svg?raw";
+import { prompts, toolsets, totals } from "../lib/tools";
+import { DESCRIPTION as description } from "../lib/llms";
+
+const GITHUB = "https://github.com/mattoddie/starling-mcp";
+
+// Illustrative daily spending (pounds) for the hero chart, not real data: weekends a little higher, a rent
+// day, a one-off spike and paydays drawn below the axis as money in (the "neg" bars).
+const prices = [14, 22, 9, 31, 18, 42, 36, 12, 16, 8, 24, 11, 19, 90, 28, 33, 15, 21, 10, 14, 26, 44, 38, 17, 19, -25, 12, 23, 14, 18, 35, 40, 13, 20, 9, 16, 128, 27, 30, 18, 12, 22, 31, 14, 25, 11, 17, 19];
+const BAR = { x0: 24, step: 29.4, width: 21, zero: 300 };
+const barH = (v: number) => (Math.abs(v) <= 60 ? Math.abs(v) * 2 + 3 : 123 + (Math.abs(v) - 60) * 0.2);
+const cheapestStart = 20; // the four days before payday, highlighted when the first reply lands
+const bars = prices.map((v, i) => {
+  const h = Math.max(3, barH(v));
+  const cls = [v < 0 ? "neg" : "", i >= cheapestStart && i < cheapestStart + 4 ? "cheap" : "", i === 36 ? "peak" : ""].filter(Boolean).join(" ");
+  return { x: BAR.x0 + i * BAR.step, y: v >= 0 ? BAR.zero - h : BAR.zero, h, cls };
+});
+const dayLabel = (i: number) => new Date(Date.UTC(2026, 9, 1 + i)).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const cheapWindow = { x: BAR.x0 + cheapestStart * BAR.step - 5, width: BAR.step * 4 + 1, label: "before payday" };
+const nowSlot = 20;
+const title = "starling-mcp: Starling Bank MCP server for AI assistants";
+
+const toolsetIcons: Record<string, string> = {
+  accounts: "🏦",
+  transactions: "🧾",
+  insights: "📊",
+  bills: "🔁",
+  spaces: "🎯",
+  raw: "🧪",
+};
+
+const examples = [
+  { icon: "📊", q: "Where did my money go last month, and how does that compare with the month before?", tools: ["spending_summary"] },
+  { icon: "🔁", q: "What subscriptions am I paying? Has anything gone up in price?", tools: ["find_recurring"] },
+  { icon: "🗓️", q: "What's coming out before payday? Will I have enough?", tools: ["upcoming_payments", "income"] },
+  { icon: "🔎", q: "Anything odd on my account this month? Charged twice anywhere?", tools: ["find_unusual"] },
+  { icon: "🧑‍💼", q: "What salary and dividends have I taken this tax year?", tools: ["owner_pay"] },
+  { icon: "📉", q: "How low did my balance get over the last three months?", tools: ["balance_history"] },
+];
+
+const features = [
+  {
+    icon: "📊",
+    title: "Analysis, not raw feeds",
+    text: "Starling's in-app insights aren't in its public API, so starling-mcp does the sums itself: totals by category and merchant, comparisons, recurring payments and price rises, income and paydays.",
+  },
+  {
+    icon: "🧮",
+    title: "Totals you can check",
+    text: "Every result says what it left out and how much: moves between your own accounts, owner pay, pending items. The model never adds up hundreds of rows by hand.",
+  },
+  {
+    icon: "🧑‍💼",
+    title: "Owner pay done right",
+    text: "A director's salary or dividends are owner pay on both the company and the personal side, not spending and not an internal move. Your other accounts are recognised too.",
+  },
+  {
+    icon: "🔑",
+    title: "Your token, your scopes",
+    text: "Create a personal access token with only the read scopes. Start-up warns if it can do more, and the token never appears in output or logs.",
+  },
+  {
+    icon: "📦",
+    title: "Install it your way",
+    text: "Homebrew on macOS or Linux, a one-click Claude Desktop bundle, or a ~20 MB distroless image for amd64 and arm64 that runs non-root with nothing stored.",
+  },
+  {
+    icon: "🧪",
+    title: "Tested without real data",
+    text: "Every tool runs against a mock Starling API fed by a synthetic account generator, so changes never need a real account and no bank data is in the repository.",
+  },
+];
+
+const coverage = ["Balances & Spaces", "Transactions & CSV export", "Spending by category or merchant", "Subscriptions & price rises", "Income & paydays", "Upcoming payments", "Direct debits & standing orders", "Director's pay"];
+const clients = ["Claude Code", "Claude Desktop", "VS Code", "Cursor", "Codex", "Any MCP client"];
+
+const raw = GITHUB.replace("github.com", "raw.githubusercontent.com");
+const composeSnippet = `mkdir starling-mcp && cd starling-mcp
+curl -fsSLO ${raw}/main/compose.yaml
+curl -fsSL ${raw}/main/example.env -o .env
+# set STARLING_ACCESS_TOKEN (a read-only token)
+# and MCP_AUTH_TOKEN in .env
+docker compose up -d`;
+const connectSnippet = `claude mcp add --transport http starling \\
+  http://<docker-host>:8080/mcp \\
+  --header "Authorization: Bearer <token>"`;
+const brewSnippet = "brew install mattoddie/tap/starling-mcp";
+const brewConnectSnippet = `claude mcp add starling \\
+  --env STARLING_ACCESS_TOKEN=<token> \\
+  -- starling-mcp`;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={Astro.site} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#060d17" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={Astro.site} />
+    <meta property="og:image" content={new URL("/og.png", Astro.site)} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={title} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script
+      type="application/ld+json"
+      set:html={JSON.stringify({
+        "@context": "https://schema.org",
+        "@type": "SoftwareSourceCode",
+        name: "starling-mcp",
+        description,
+        url: Astro.site?.href,
+        codeRepository: GITHUB,
+        license: "https://opensource.org/licenses/MIT",
+        runtimePlatform: ["macOS", "Linux", "Windows", "Docker"],
+        author: { "@type": "Person", name: "Matt Oddie", url: "https://mattoddie.dev/" },
+        isPartOf: { "@type": "WebSite", name: "MCP servers by Matt Oddie", url: "https://mcp.mattoddie.dev/" },
+      })}
+    />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap"
+    />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="nav">
+      <div class="wrap nav-inner">
+        <a class="brand" href="/" aria-label="starling-mcp home">
+          <span class="brand-logo" set:html={logo} />
+          <span>starling-mcp</span>
+        </a>
+        <nav aria-label="Main">
+          <a href="/docs/">Docs</a>
+          <a href="/docs/tools/">Tools</a>
+          <a href="/docs/getting-started/" class="hide-sm">Get started</a>
+          <a href="https://mcp.mattoddie.dev/" class="hide-sm">All servers</a>
+          <a class="gh" href={GITHUB} aria-label="starling-mcp on GitHub">
+            <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"></path></svg>
+            <span class="hide-sm">GitHub</span>
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- Hero -->
+      <section class="hero scene">
+        <svg class="scene-art" viewBox="0 0 1440 380" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+          <defs>
+            <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#2dd4bf" />
+              <stop offset="1" stop-color="#4338ca" stop-opacity="0.55" />
+            </linearGradient>
+          </defs>
+          <g class="window">
+            <rect x={cheapWindow.x} y="20" width={cheapWindow.width} height="340" rx="12" />
+            <text x={cheapWindow.x + cheapWindow.width / 2} y="44" text-anchor="middle">{cheapWindow.label}</text>
+          </g>
+          <line x1="0" y1={BAR.zero} x2="1440" y2={BAR.zero} class="axis" />
+          <g class="bars">
+            {bars.map((b) => <rect x={b.x} y={b.y} width={BAR.width} height={b.h} rx="4" class={b.cls} />)}
+          </g>
+          <line class="now" x1={BAR.x0 + nowSlot * BAR.step + BAR.width / 2} y1="70" x2={BAR.x0 + nowSlot * BAR.step + BAR.width / 2} y2="356" />
+          <text class="now-label" x={BAR.x0 + nowSlot * BAR.step + BAR.width / 2} y="62" text-anchor="middle">now</text>
+          <g class="ticks">
+            {[0, 12, 24, 36, 47].map((i) => <text x={BAR.x0 + i * BAR.step + BAR.width / 2} y="372" text-anchor="middle">{dayLabel(i)}</text>)}
+          </g>
+          <g class="meter" transform="translate(40 70)">
+            <rect width="190" height="64" rx="14" />
+            <circle cx="24" cy="32" r="6" />
+            <text class="live" x="42" y="31">£1,420</text>
+            <text class="yesterday" x="42" y="31">25 Nov</text>
+            <text class="live sub" x="42" y="50">balance now</text>
+            <text class="yesterday sub" x="42" y="50">next payday</text>
+          </g>
+        </svg>
+
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow"><span class="dot"></span> Open source · MIT · Unofficial · Read-only</p>
+            <h1>Talk to your <span class="grad">money.</span></h1>
+            <p class="lede">
+              starling-mcp connects Claude and other AI assistants to your Starling Bank account, so you can ask where the money went,
+              what subscriptions have crept up and what is coming out before payday. It does the analysis itself, and it can look but
+              never touch: no tool can make a payment or move money.
+            </p>
+            <div class="cta">
+              <a class="btn primary" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a>
+              <a class="btn ghost" href={GITHUB}>Star on GitHub</a>
+            </div>
+            <div class="pulls" aria-label="Install">
+              <div class="pull">
+                <span class="pull-tag">Docker</span>
+                <code>docker pull ghcr.io/mattoddie/starling-mcp</code>
+                <button class="copy" data-copy="docker pull ghcr.io/mattoddie/starling-mcp" aria-label="Copy Docker command">Copy</button>
+              </div>
+              <div class="pull">
+                <span class="pull-tag">Homebrew</span>
+                <code>{brewSnippet}</code>
+                <button class="copy" data-copy={brewSnippet} aria-label="Copy Homebrew command">Copy</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="chat" aria-label="Example conversation">
+            <div class="chat-bar"><span></span><span></span><span></span><em>Claude · starling</em></div>
+            <div class="chat-body" id="chat">
+              <div class="msg user" data-step="0">What's coming out before payday?</div>
+              <div class="calls" data-step="1">
+                <span class="call"><i></i>starling_upcoming_payments<b>until payday</b></span>
+              </div>
+              <div class="msg bot" data-step="2">
+                Payday looks like <mark>25 Nov</mark>. You have <mark>£1,420.55</mark> now and <mark>£868.00</mark> is due before then,
+                so about <mark>£552.55</mark> should be left, a little less if card payments are still pending.
+              </div>
+              <div class="msg user" data-step="3">Has anything gone up in price?</div>
+              <div class="calls" data-step="4">
+                <span class="call"><i></i>starling_find_recurring<b>last 18 months</b></span>
+              </div>
+              <div class="msg bot" data-step="5">
+                Two have: Example Streaming from <mark>£9.99</mark> to <mark>£11.99</mark> in August, and Sample Cloud Storage from
+                <mark>£2.49</mark> to <mark>£2.99</mark>. Together that's about <mark>£30</mark> more a year.
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Stats -->
+      <section class="stats wrap" aria-label="At a glance">
+        <div><strong>{totals.tools}</strong><span>tools</span></div>
+        <div><strong>{totals.toolsets}</strong><span>toolsets</span></div>
+        <div><strong>{totals.prompts}</strong><span>guided prompts</span></div>
+        <div><strong>~20 MB</strong><span>distroless image</span></div>
+      </section>
+
+      <!-- Examples -->
+      <section class="section wrap">
+        <div class="section-head">
+          <p class="kicker">Ask anything</p>
+          <h2>Your money, in plain English.</h2>
+          <p>
+            The assistant picks the right tools, runs them against the Starling API and explains what it found. No exporting CSVs or
+            adding up a statement by hand to find a number.
+          </p>
+        </div>
+        <div class="examples">
+          {
+            examples.map((e) => (
+              <article class="example">
+                <span class="ex-icon" aria-hidden="true">{e.icon}</span>
+                <p>“{e.q}”</p>
+                <div class="ex-tools">
+                  {e.tools.map((t) => (
+                    <code>{t}</code>
+                  ))}
+                </div>
+              </article>
+            ))
+          }
+        </div>
+      </section>
+
+      <!-- Toolsets -->
+      <section class="section wrap" id="toolsets">
+        <div class="section-head">
+          <p class="kicker">Full coverage</p>
+          <h2>{totals.tools} tools across the Starling API.</h2>
+          <p>
+            Grouped into {totals.toolsets} toolsets you can switch on and off, so the assistant only sees what you need: all of them read-only.
+          </p>
+        </div>
+        <div class="toolsets">
+          {
+            toolsets.map((t) => (
+              <a class="toolset" href={`/docs/tools/#${t.name}`}>
+                <div class="ts-top">
+                  <span class="ts-icon" aria-hidden="true">{toolsetIcons[t.name] ?? "🔧"}</span>
+                  <code>{t.name}</code>
+                  <span class="ts-count">{t.total}</span>
+                </div>
+                <p>{t.summary}</p>
+                <div class="ts-bar" role="img" aria-label={`${t.read} read, ${t.write} write`}>
+                  <span class="r" style={`flex:${t.read}`} />
+                  <span class="w" style={`flex:${t.write}`} />
+                </div>
+              </a>
+            ))
+          }
+        </div>
+        <p class="legend">
+          <span class="r"></span>read-only ·
+          <a href="/docs/tools/">Full tool reference →</a>
+        </p>
+      </section>
+
+      <!-- Safety -->
+      <section class="section safety-wrap">
+        <div class="wrap safety">
+          <div class="section-head left">
+            <p class="kicker">Safe by design</p>
+            <h2>It can look. It can't touch.</h2>
+            <p>
+              starling-mcp has no payment or transfer tools, and its client only ever sends GET requests. So the assistant can't
+              move money, and can't be talked into it, whatever a web page or a pasted document tells it.
+            </p>
+            <ul class="checks">
+              <li><strong>Read-only by construction.</strong> No tool can pay, transfer, add a payee or change a card, and a test checks it.</li>
+              <li><strong>A read-only token.</strong> The docs list the exact read scopes to tick, and start-up warns if a token can do more.</li>
+              <li><strong>Identifiers masked.</strong> Account numbers, IBANs and addresses show as <code>••••1234</code> unless you ask to see them.</li>
+              <li><strong>Your token stays secret.</strong> It's never returned or logged, and requests never follow redirects.</li>
+              <li><strong>Bearer-token auth</strong>, a Host allow-list and a read-only, non-root container.</li>
+            </ul>
+            <a class="link" href="/docs/security/">Read the security model →</a>
+          </div>
+          <div class="levels" aria-label="Access levels">
+            <div class="level on">
+              <div class="lv-head"><span class="pill r">read</span><span class="switch on" aria-hidden="true"></span></div>
+              <p><strong>{totals.read} tools</strong>, always on</p>
+              <code>get_overview · spending_summary · find_recurring · upcoming_payments …</code>
+            </div>
+            <div class="level">
+              <div class="lv-head"><span class="pill w">raw</span><span class="switch" aria-hidden="true"></span></div>
+              <p><strong>1 read-only tool</strong>, off unless named in <code>STARLING_TOOLSETS</code></p>
+              <code>rest_get · GET any API path · identifiers not masked</code>
+            </div>
+            <div class="level">
+              <div class="lv-head"><span class="pill d">never</span><span class="switch" aria-hidden="true"></span></div>
+              <p><strong>Not possible at all</strong></p>
+              <code>payments · transfers · payees · Space deposits · card controls</code>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Features -->
+      <section class="section wrap">
+        <div class="section-head">
+          <p class="kicker">Built with care</p>
+          <h2>The fiddly parts, handled.</h2>
+          <p>Pay on irregular days, bank holidays, pending payments, euro accounts, your own ISA: starling-mcp gets the details right so the answers are.</p>
+        </div>
+        <div class="features">
+          {
+            features.map((f) => (
+              <article class="feature">
+                <span class="ex-icon" aria-hidden="true">{f.icon}</span>
+                <h3>{f.title}</h3>
+                <p>{f.text}</p>
+              </article>
+            ))
+          }
+        </div>
+        <div class="prompts">
+          <p>
+            <strong>{totals.prompts} guided prompts</strong> turn common jobs into one step. In Claude Code they're slash commands, such as <code>/mcp__starling__payday_check</code>.
+          </p>
+          <ul class="chips">{prompts.map((p) => <li><code>{p}</code></li>)}</ul>
+        </div>
+      </section>
+
+      <!-- Compatibility -->
+      <section class="section wrap compat">
+        <div>
+          <p class="kicker">Works with your Starling account</p>
+          <h3>Personal, joint, sole trader and business</h3>
+          <ul class="chips">{coverage.map((c) => <li>{c}</li>)}</ul>
+          <p class="muted">
+            Uses your own personal access token with Starling's public developer API, one token per account holder. When a tool
+            doesn't cover something, the opt-in raw tool can send any GET. <a href="/docs/compatibility/">Compatibility →</a>
+          </p>
+        </div>
+        <div>
+          <p class="kicker">Works with your assistant</p>
+          <h3>Streamable HTTP or stdio</h3>
+          <ul class="chips">{clients.map((c) => <li>{c}</li>)}</ul>
+          <p class="muted">
+            Run it once and share it, or let your client start it for each session, from <a href="/docs/deployment/#with-homebrew">Homebrew</a> or with <code>docker run -i</code>. It keeps no state, so run as many as
+            you like.
+            On Claude Desktop, install the one-click bundle from the <a href={`${GITHUB}/releases/latest`}>latest release</a>.
+            <a href="/docs/clients/">Client setup →</a>
+          </p>
+        </div>
+      </section>
+
+      <!-- Quick start -->
+      <section class="section wrap" id="quick-start">
+        <div class="section-head">
+          <p class="kicker">Quick start</p>
+          <h2>Up and running in three steps.</h2>
+          <div class="install-tabs" role="tablist" aria-label="Install with">
+            <button type="button" role="tab" id="tab-docker" aria-selected="true" aria-controls="quick-steps" data-install="docker">Docker</button>
+            <button type="button" role="tab" id="tab-brew" aria-selected="false" aria-controls="quick-steps" data-install="brew">Homebrew</button>
+          </div>
+        </div>
+        <ol class="steps" id="quick-steps" data-install="docker">
+          <li>
+            <span class="num">1</span>
+            <h3>Create a read-only token</h3>
+            <p>
+              In the <strong>Starling Developer Portal</strong>, open <strong>Personal Access</strong> and tick only the read scopes
+              <a href="/docs/getting-started/#1-create-a-read-only-token">listed in the guide</a>. Copy the token.
+            </p>
+          </li>
+          <li>
+            <span class="num">2</span>
+            <div class="only-docker">
+              <h3>Start the server</h3>
+              <div class="code">
+                <button class="copy" data-copy={composeSnippet} aria-label="Copy commands">Copy</button>
+                <pre><code>{composeSnippet}</code></pre>
+              </div>
+              <p class="muted">Runs as a shared HTTP service. <a href="/docs/deployment/">Deployment →</a></p>
+            </div>
+            <div class="only-brew">
+              <h3>Install with Homebrew</h3>
+              <div class="code">
+                <button class="copy" data-copy={brewSnippet} aria-label="Copy command">Copy</button>
+                <pre><code>{brewSnippet}</code></pre>
+              </div>
+              <p class="muted">On macOS or Linux. A single binary with no dependencies, and <code>brew upgrade</code> picks up new releases. <a href="/docs/deployment/#with-homebrew">Homebrew →</a></p>
+            </div>
+          </li>
+          <li>
+            <span class="num">3</span>
+            <h3>Connect your assistant</h3>
+            <div class="only-docker">
+              <div class="code">
+                <button class="copy" data-copy={connectSnippet} aria-label="Copy command">Copy</button>
+                <pre><code>{connectSnippet}</code></pre>
+              </div>
+            </div>
+            <div class="only-brew">
+              <div class="code">
+                <button class="copy" data-copy={brewConnectSnippet} aria-label="Copy command">Copy</button>
+                <pre><code>{brewConnectSnippet}</code></pre>
+              </div>
+              <p class="muted">Your client starts it when needed. In Claude Desktop and other apps, use the full path from <code>which starling-mcp</code>. <a href="/docs/clients/#without-docker">Client setup →</a></p>
+            </div>
+            <p class="muted">Then ask: <em>“Where did my money go last month?”</em></p>
+          </li>
+        </ol>
+      </section>
+
+      <!-- Final CTA -->
+      <section class="final wrap">
+        <span class="final-logo" set:html={logo} />
+        <h2>Ready to talk to your money?</h2>
+        <p>Free, open source and MIT licensed. Contributions and bug reports are welcome.</p>
+        <div class="cta center">
+          <a class="btn primary" href="/docs/getting-started/">Read the docs <span aria-hidden="true">→</span></a>
+          <a class="btn ghost" href={`${GITHUB}/blob/main/CONTRIBUTING.md`}>Contribute</a>
+        </div>
+      </section>
+    </main>
+
+    <section class="more-servers" aria-label="More MCP servers">
+      <div class="wrap">
+        <a class="more-servers-card" href="https://mcp.mattoddie.dev/">
+          <span class="more-servers-icons" aria-hidden="true"><img src="https://proxmox-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /><img src="https://unifi-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /><img src="https://crunch-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /><img src="https://bluelink-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /><img src="https://hive-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /></span>
+          <span class="more-servers-text">
+            <span class="more-servers-title">More MCP servers by Matt Oddie</span>
+            <span class="more-servers-desc">Free, open-source servers that connect your AI assistant to Proxmox VE, UniFi, Crunch Accounting, Hyundai and Kia cars and Hive.</span>
+          </span>
+          <span class="more-servers-go">See all servers <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 11 11 3M5 3h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
+        </a>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <div class="wrap foot-inner">
+        <div class="foot-links">
+          <a href="/docs/">Docs</a>
+          <a href="/docs/tools/">Tools</a>
+          <a href={GITHUB}>GitHub</a>
+          <a href={`${GITHUB}/releases`}>Releases</a>
+          <a href="/docs/security-policy/">Security</a>
+          <a href="/docs/changelog/">Changelog</a>
+        </div>
+        <p>
+          MIT © Matt Oddie. starling-mcp is an unofficial, independent community project. It is not affiliated with, endorsed by or
+          supported by Starling Bank Limited, and "Starling" and related names are trademarks of their owners. Totals come from your
+          transaction feed and are not financial or tax advice: your statements are the source of truth.
+        </p>
+      </div>
+    </footer>
+
+    <script>
+      // Copy buttons
+      for (const btn of document.querySelectorAll<HTMLButtonElement>("button.copy")) {
+        btn.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(btn.dataset.copy ?? "");
+            btn.textContent = "Copied";
+          } catch {
+            btn.textContent = "Select & copy";
+          }
+          setTimeout(() => (btn.textContent = "Copy"), 1600);
+        });
+      }
+
+      // Quick start: switch steps 2 and 3 between Docker and Homebrew, and remember the choice.
+      const quickSteps = document.getElementById("quick-steps");
+      const installTabs = [...document.querySelectorAll<HTMLButtonElement>(".install-tabs [role=tab]")];
+      const showInstall = (method: string) => {
+        if (!quickSteps) return;
+        quickSteps.dataset.install = method;
+        for (const tab of installTabs) tab.setAttribute("aria-selected", String(tab.dataset.install === method));
+      };
+      for (const tab of installTabs) {
+        tab.addEventListener("click", () => {
+          const method = tab.dataset.install ?? "docker";
+          showInstall(method);
+          try {
+            localStorage.setItem("install-method", method);
+          } catch {}
+        });
+        tab.addEventListener("keydown", (e) => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          const next = installTabs[(installTabs.indexOf(tab) + 1) % installTabs.length];
+          next.focus();
+          next.click();
+        });
+      }
+      try {
+        const saved = localStorage.getItem("install-method");
+        if (saved === "docker" || saved === "brew") showInstall(saved);
+      } catch {}
+
+      // Play the example conversation when the chat is on screen, and loop it. Steps also
+      // switch the chart: the first reply lights up the cheapest window, the second the meter.
+      const hero = document.querySelector<HTMLElement>(".hero.scene");
+      const chat = document.getElementById("chat");
+      const steps = chat ? [...chat.querySelectorAll<HTMLElement>("[data-step]")] : [];
+      const sceneAt: Record<number, string> = { 2: "window-on", 5: "usage-on" };
+      const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (hero && chat && reduce) {
+        hero.classList.add(...Object.values(sceneAt));
+      } else if (hero && chat) {
+        chat.classList.add("animate");
+        const delays = [300, 900, 1900, 1900, 900, 1700];
+        let timers: number[] = [];
+        let visible = false;
+        let running = false;
+        const reset = () => {
+          timers.forEach(clearTimeout);
+          timers = [];
+          steps.forEach((el) => el.classList.remove("shown"));
+          chat.querySelectorAll(".call").forEach((c) => c.classList.remove("done"));
+          hero.classList.remove(...Object.values(sceneAt));
+        };
+        const play = () => {
+          running = true;
+          reset();
+          let t = 0;
+          steps.forEach((el, i) => {
+            t += delays[i] ?? 1000;
+            timers.push(window.setTimeout(() => {
+              el.classList.add("shown");
+              if (sceneAt[i]) hero.classList.add(sceneAt[i]);
+              for (const [j, c] of [...el.querySelectorAll<HTMLElement>(".call")].entries()) {
+                timers.push(window.setTimeout(() => c.classList.add("done"), 450 + j * 380));
+              }
+            }, t));
+          });
+          // Hold the finished chart for a while, then start again if the chat is still in view.
+          timers.push(window.setTimeout(() => (visible ? play() : (running = false)), t + 7000));
+        };
+        new IntersectionObserver((entries) => {
+          visible = entries.some((e) => e.isIntersecting);
+          if (visible && !running) play();
+        }, { threshold: 0.2 }).observe(chat);
+      }
+    </script>
+
+    <style is:global>
+      :root {
+        --bg: #060d17;
+        --bg-2: #0a1422;
+        --panel: rgba(255, 255, 255, 0.035);
+        --panel-2: rgba(255, 255, 255, 0.06);
+        --line: rgba(255, 255, 255, 0.09);
+        --text: #e8f1f7;
+        --muted: #93a8ba;
+        --yellow: #5eead4;
+        --amber: #2dd4bf;
+        --orange: #6366f1;
+        --accent-soft: #99f6e4;
+        --green: #34d399;
+        --write: #a78bfa;
+        --red: #f87171;
+        --purple: #a78bfa;
+        --radius: 18px;
+        --display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+        --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        color-scheme: dark;
+      }
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 16px/1.6 var(--sans);
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+      }
+      a { color: inherit; }
+      code { font-family: var(--mono); font-size: 0.88em; }
+      img, svg { max-width: 100%; }
+      :focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 3px; border-radius: 6px; }
+      .wrap { width: min(1160px, 100% - 40px); margin-inline: auto; }
+      .skip { position: absolute; left: -999px; }
+      .skip:focus { left: 16px; top: 16px; z-index: 99; background: #fff; color: #000; padding: 8px 12px; border-radius: 8px; }
+      .muted { color: var(--muted); }
+
+      /* Nav */
+      .nav {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        padding-top: env(safe-area-inset-top, 0px);
+        backdrop-filter: blur(14px) saturate(140%);
+        background: rgba(6, 13, 23, 0.72);
+        border-bottom: 1px solid var(--line);
+      }
+      .nav-inner { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+      .brand { display: flex; align-items: center; gap: 10px; font: 700 18px var(--display); text-decoration: none; letter-spacing: -0.01em; }
+      .brand-logo svg { width: 30px; height: 30px; display: block; }
+      .nav nav { display: flex; align-items: center; gap: 4px; }
+      .nav nav a { text-decoration: none; color: var(--muted); padding: 8px 12px; border-radius: 10px; font-weight: 500; font-size: 15px; transition: color 0.2s, background 0.2s; }
+      .nav nav a:hover { color: var(--text); background: var(--panel-2); }
+      .nav .gh { display: inline-flex; align-items: center; gap: 8px; color: var(--text) !important; border: 1px solid var(--line); }
+
+      /* Hero */
+      .hero { position: relative; overflow: hidden; padding: 96px 0 72px; isolation: isolate; }
+      .hero::before {
+        content: "";
+        position: absolute;
+        inset: -20% -10% auto;
+        height: 120%;
+        z-index: -2;
+        background:
+          radial-gradient(40% 50% at 20% 20%, rgba(94, 234, 212, 0.17), transparent 70%),
+          radial-gradient(35% 45% at 85% 30%, rgba(99, 102, 241, 0.2), transparent 70%),
+          radial-gradient(30% 40% at 60% 90%, rgba(45, 212, 191, 0.16), transparent 70%);
+      }
+      .hero::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+        background-size: 56px 56px;
+        mask-image: radial-gradient(60% 60% at 50% 40%, #000 30%, transparent 80%);
+        opacity: 0.3;
+      }
+      /* The price chart along the bottom of the hero; the chat steps switch its states. */
+      .hero.scene { padding-bottom: 340px; }
+      .scene-art { position: absolute; left: 50%; bottom: 0; width: 1440px; height: 380px; transform: translateX(-50%); z-index: -1; }
+      .scene-art .axis { stroke: rgba(255, 255, 255, 0.22); }
+      .scene-art .bars rect { fill: url(#bar); transition: fill 0.8s ease; }
+      .scene-art .bars rect.neg { fill: #38bdf8; }
+      .scene-art .window rect { fill: rgba(52, 211, 153, 0.12); stroke: rgba(52, 211, 153, 0.6); stroke-dasharray: 5 5; }
+      .scene-art .window text { fill: #34d399; font: 600 14px var(--sans); }
+      .scene-art .window { opacity: 0; transition: opacity 0.8s ease; }
+      .scene-art .now { stroke: rgba(255, 255, 255, 0.6); stroke-width: 1.5; stroke-dasharray: 3 4; }
+      .scene-art .now-label, .scene-art .ticks text { fill: var(--muted); font: 12px var(--mono); }
+      .scene-art .meter rect { fill: rgba(10, 20, 34, 0.92); stroke: #2dd4bf; stroke-width: 2; }
+      .scene-art .meter circle { fill: #99f6e4; animation: blink 1.6s ease-in-out infinite; }
+      .scene-art .meter text { fill: #99f6e4; font: 500 22px var(--mono); }
+      .scene-art .meter text.sub { fill: var(--muted); font: 12px var(--sans); }
+      .scene-art .meter .yesterday, .hero.usage-on .scene-art .meter .live { display: none; }
+      .hero.usage-on .scene-art .meter .yesterday { display: inline; }
+      .hero.window-on .scene-art .window { opacity: 1; }
+      .hero.window-on .scene-art .bars rect.cheap { fill: #34d399; }
+      .hero.usage-on .scene-art .bars rect.peak { fill: #99f6e4; }
+      .hero.scene .hero-grid { grid-template-columns: minmax(0, 1fr) 440px; align-items: start; }
+      @keyframes pulse { from { stroke-dashoffset: 600; } to { stroke-dashoffset: 0; } }
+      @keyframes blink { 50% { opacity: 0.45; } }
+
+      .hero-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 56px; align-items: center; }
+      .eyebrow {
+        display: inline-flex; align-items: center; gap: 10px; margin: 0 0 22px;
+        padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel);
+        color: var(--muted); font-size: 13.5px; font-weight: 500;
+      }
+      .eyebrow .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--yellow); box-shadow: 0 0 0 4px rgba(94, 234, 212, 0.2); }
+      h1, h2, h3 { font-family: var(--display); letter-spacing: -0.025em; line-height: 1.08; margin: 0; }
+      h1 { font-size: clamp(44px, 6.4vw, 76px); font-weight: 700; }
+      .grad { background: linear-gradient(100deg, #a7f3d0 0%, #99f6e4 45%, #818cf8 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      .lede { font-size: clamp(17px, 1.6vw, 19.5px); color: #dbe7f0; max-width: 36em; margin: 22px 0 32px; }
+      .cta { display: flex; flex-wrap: wrap; gap: 12px; }
+      .cta.center { justify-content: center; }
+      .btn {
+        display: inline-flex; align-items: center; gap: 8px; padding: 13px 22px; border-radius: 12px;
+        font-weight: 600; text-decoration: none; transition: transform 0.15s, box-shadow 0.2s, background 0.2s;
+      }
+      .btn:hover { transform: translateY(-1px); }
+      .btn.primary { background: linear-gradient(135deg, #0f766e, #0d9488 55%, #4338ca); color: #fff; box-shadow: 0 8px 30px -8px rgba(13, 148, 136, 0.7); }
+      .btn.primary:hover { box-shadow: 0 12px 36px -8px rgba(99, 102, 241, 0.6); }
+      .btn.ghost { border: 1px solid var(--line); background: var(--panel); }
+      .btn.ghost:hover { background: var(--panel-2); }
+      .pull {
+        display: inline-flex; align-items: center; gap: 12px; margin-top: 26px; max-width: 100%;
+        padding: 8px 8px 8px 16px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35);
+      }
+      .pulls { display: inline-flex; flex-direction: column; gap: 10px; margin-top: 26px; max-width: 100%; }
+      .pulls .pull { display: flex; margin-top: 0; }
+      .pulls .pull code { flex: 1; }
+      .pull-tag {
+        flex: none; min-width: 6.5em; font: 600 11px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted);
+      }
+      .pull code { min-width: 0; color: #ccfbf1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .pull code::before { content: "$ "; color: var(--muted); }
+      .copy {
+        flex: none; cursor: pointer; font: 500 12.5px var(--sans); color: var(--text);
+        padding: 6px 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2);
+      }
+      .copy:hover { background: rgba(255, 255, 255, 0.12); }
+
+      /* Chat demo */
+      .chat {
+        border-radius: 20px; border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(9, 17, 30, 0.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+        box-shadow: 0 40px 80px -30px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.02) inset, 0 0 80px -20px rgba(45, 212, 191, 0.3);
+        overflow: hidden;
+      }
+      .chat-bar { display: flex; align-items: center; gap: 7px; padding: 13px 16px; border-bottom: 1px solid var(--line); }
+      .chat-bar span { width: 11px; height: 11px; border-radius: 50%; background: #1b2c40; }
+      .chat-bar em { margin-left: auto; font-style: normal; color: var(--muted); font-size: 12.5px; font-family: var(--mono); }
+      .chat-body { padding: 20px; display: flex; flex-direction: column; gap: 12px; min-height: 470px; }
+      .msg { max-width: 88%; padding: 12px 15px; border-radius: 14px; font-size: 14.5px; line-height: 1.55; }
+      .msg.user { align-self: flex-end; background: linear-gradient(135deg, #0d9488, #0f766e); color: #fff; border-bottom-right-radius: 4px; }
+      .msg.bot { align-self: flex-start; background: var(--panel-2); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+      .msg.bot code { color: #a7f3d0; }
+      .msg mark { background: rgba(94, 234, 212, 0.14); color: #a7f3d0; padding: 0 4px; border-radius: 4px; }
+      .calls { display: flex; flex-wrap: wrap; gap: 8px; }
+      .call {
+        display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 9px; max-width: 100%;
+        font: 500 12.5px var(--mono); background: rgba(45, 212, 191, 0.1); border: 1px solid rgba(45, 212, 191, 0.28); color: #ccfbf1;
+      }
+      .call b { font-weight: 400; color: var(--muted); }
+      .call i { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #34d399; border-right-color: transparent; animation: spin 0.8s linear infinite; }
+      .call.done i, .chat-body:not(.animate) .call i { animation: none; border: none; background: var(--green); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.5 5 9l5-6' fill='none' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E") center/contain no-repeat; }
+      .call.write { background: rgba(129, 140, 248, 0.1); border-color: rgba(129, 140, 248, 0.38); color: #ddd6fe; }
+      .call.email { background: rgba(167, 139, 250, 0.1); border-color: rgba(167, 139, 250, 0.34); color: #ddd6fe; }
+      .chat-body.animate [data-step] { opacity: 0; transform: translateY(8px); transition: opacity 0.45s ease, transform 0.45s ease; }
+      .chat-body.animate [data-step].shown { opacity: 1; transform: none; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+
+      /* Stats */
+      .stats {
+        display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 8px;
+        border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
+      }
+      .stats div { padding: 26px 20px; text-align: center; }
+      .stats div + div { border-left: 1px solid var(--line); }
+      .stats strong { display: block; font: 700 clamp(30px, 4vw, 42px) / 1 var(--display); background: linear-gradient(180deg, #fff, #99f6e4); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      .stats span { color: var(--muted); font-size: 14px; }
+
+      /* Sections */
+      .section { padding: 110px 0 0; }
+      .section-head.left { text-align: left; margin: 0; }
+      .kicker { margin: 0 0 12px; font: 600 13px var(--mono); text-transform: uppercase; letter-spacing: 0.12em; color: #5eead4; }
+      h2 { font-size: clamp(32px, 4.2vw, 48px); font-weight: 700; }
+      .section-head p:not(.kicker) { color: var(--muted); font-size: 18px; margin: 18px 0 0; }
+
+      .examples, .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+      .example, .feature {
+        position: relative; padding: 24px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel);
+        transition: border-color 0.25s, transform 0.25s, background 0.25s;
+      }
+      .example:hover { transform: translateY(-3px); border-color: rgba(45, 212, 191, 0.45); background: rgba(45, 212, 191, 0.06); }
+      .ex-icon { font-size: 24px; }
+      .example p { font-size: 17px; font-weight: 500; margin: 12px 0 18px; }
+      .ex-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+      .ex-tools code { font-size: 11.5px; padding: 3px 8px; border-radius: 6px; color: var(--muted); background: rgba(255, 255, 255, 0.05); }
+      .feature h3 { font-size: 20px; margin: 12px 0 8px; }
+      .feature p { color: var(--muted); font-size: 15px; margin: 0; }
+      .feature:hover { border-color: rgba(94, 234, 212, 0.4); }
+      .prompts {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin-top: 16px; padding: 20px 24px;
+        border-radius: var(--radius); border: 1px dashed rgba(153, 246, 228, 0.3); background: rgba(45, 212, 191, 0.04);
+      }
+      .prompts p { margin: 0; color: var(--muted); font-size: 15px; }
+      .prompts p strong { color: var(--text); }
+      .prompts .chips { margin: 8px 0; }
+      .prompts .chips code { color: #ccfbf1; }
+
+      .toolsets { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+      .toolset {
+        display: flex; flex-direction: column; padding: 20px; border-radius: 16px; text-decoration: none;
+        border: 1px solid var(--line); background: var(--panel); transition: border-color 0.2s, background 0.2s;
+      }
+      .toolset:hover { border-color: rgba(94, 234, 212, 0.45); background: rgba(94, 234, 212, 0.05); }
+      .ts-top { display: flex; align-items: center; gap: 10px; }
+      .ts-icon { font-size: 20px; }
+      .ts-top code { font-size: 15px; font-weight: 500; color: #fff; }
+      .ts-count { margin-left: auto; font: 600 13px var(--mono); color: var(--muted); }
+      .toolset p { color: var(--muted); font-size: 14px; margin: 10px 0 16px; flex: 1; }
+      .ts-bar { display: flex; gap: 3px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.05); }
+      .ts-bar span { border-radius: 3px; }
+      .ts-bar span[style="flex:0"] { display: none; }
+      .r { background: var(--green); }
+      .w { background: var(--write); }
+      .d { background: var(--red); }
+      .e { background: var(--purple); }
+      .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: center; color: var(--muted); font-size: 14px; margin-top: 24px; }
+      .legend span { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-left: 6px; }
+      .legend a, .link, .muted a { color: #99f6e4; text-decoration: none; font-weight: 500; }
+      .legend a:hover, .link:hover, .muted a:hover { text-decoration: underline; }
+
+      /* Safety */
+      .safety-wrap { margin-top: 110px; padding: 90px 0; background: linear-gradient(180deg, transparent, rgba(45, 212, 191, 0.05) 30%, rgba(45, 212, 191, 0.05) 70%, transparent); border-block: 1px solid var(--line); }
+      .safety { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
+      .safety .section-head p:not(.kicker) { font-size: 17px; }
+      .checks { list-style: none; padding: 0; margin: 28px 0; display: grid; gap: 12px; }
+      .checks li { position: relative; padding-left: 32px; color: #dbe7f0; }
+      .checks li::before {
+        content: ""; position: absolute; left: 0; top: 3px; width: 20px; height: 20px; border-radius: 6px;
+        background: rgba(52, 211, 153, 0.15) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.5 5 9l4.5-5.5' fill='none' stroke='%2334d399' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") center/13px no-repeat;
+      }
+      .checks strong { color: var(--text); }
+      .levels { display: grid; gap: 12px; }
+      .level { padding: 20px 22px; border-radius: var(--radius); border: 1px solid var(--line); background: rgba(6, 13, 23, 0.6); }
+      .level.on { border-color: rgba(52, 211, 153, 0.4); box-shadow: 0 0 40px -16px rgba(52, 211, 153, 0.5); }
+      .lv-head { display: flex; align-items: center; justify-content: space-between; }
+      .pill { font: 600 12.5px var(--mono); padding: 3px 10px; border-radius: 999px; color: #060d17; }
+      .switch { width: 42px; height: 24px; border-radius: 999px; background: #1b2c40; position: relative; }
+      .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #7d93a6; transition: 0.3s; }
+      .switch.on { background: var(--green); }
+      .switch.on::after { left: 21px; background: #fff; }
+      .level p { margin: 12px 0 6px; }
+      .level p code { color: #ccfbf1; overflow-wrap: anywhere; }
+      .level > code { color: var(--muted); font-size: 12.5px; }
+
+      /* Compat */
+      .compat { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+      .compat > div { padding: 32px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel); }
+      .compat h3 { font-size: 24px; }
+      .chips { list-style: none; padding: 0; margin: 20px 0; display: flex; flex-wrap: wrap; gap: 8px; }
+      .chips li { padding: 7px 13px; border-radius: 999px; font-size: 14px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); }
+      .compat .muted { margin: 0; font-size: 14.5px; }
+
+      /* Steps */
+      .steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: 0.75fr 1.35fr 1.1fr; gap: 16px; }
+      .steps li { position: relative; padding: 28px 24px 24px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel); min-width: 0; }
+      .num {
+        display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; margin-bottom: 16px;
+        font: 700 16px var(--display); background: linear-gradient(135deg, #0f766e, #0d9488 55%, #4338ca); color: #fff;
+      }
+      .steps h3 { font-size: 20px; margin-bottom: 10px; }
+      .steps p { color: var(--muted); margin: 0; font-size: 15px; }
+      .steps p strong { color: var(--text); font-weight: 500; }
+      .code { position: relative; border-radius: 12px; background: #03080f; border: 1px solid var(--line); }
+      .code .copy { position: absolute; top: 8px; right: 8px; }
+      .code pre { margin: 0; padding: 16px; padding-top: 40px; overflow-x: auto; font-size: 12.5px; line-height: 1.7; color: #ccfbf1; }
+      .steps li .muted { margin-top: 12px; }
+      .install-tabs { display: inline-flex; gap: 4px; margin-top: 24px; padding: 4px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); }
+      .install-tabs button {
+        cursor: pointer; font: 500 14px var(--sans); color: var(--muted); padding: 8px 18px; border: 0; border-radius: 9px; background: none;
+      }
+      .install-tabs button:hover { color: var(--text); }
+      .install-tabs button[aria-selected="true"] { color: var(--text); background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); }
+      .steps[data-install="docker"] .only-brew, .steps[data-install="brew"] .only-docker { display: none; }
+
+      /* Final */
+      .final { text-align: center; padding: 130px 0 110px; }
+      .final-logo svg { width: 72px; height: 72px; filter: drop-shadow(0 12px 30px rgba(45, 212, 191, 0.5)); }
+      .final h2 { margin-top: 24px; }
+      .final p { color: var(--muted); font-size: 18px; margin: 16px 0 30px; }
+
+      /* More servers: a card above the footer linking to mcp.mattoddie.dev. The same markup is on each server's site. */
+      .more-servers { padding: 24px 0 56px; }
+      .more-servers-card { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; padding: 22px 26px; border: 1px solid var(--line); border-radius: 20px; background: var(--panel); color: var(--text); text-decoration: none; transition: border-color 0.15s ease; }
+      .more-servers-card:hover { border-color: var(--muted); }
+      .more-servers-icons { display: flex; flex: none; }
+      .more-servers-icons img { width: 44px; height: 44px; border-radius: 10px; box-shadow: 0 0 0 3px var(--bg); }
+      .more-servers-icons img + img { margin-left: -8px; }
+      .more-servers-text { flex: 1 1 280px; display: flex; flex-direction: column; gap: 3px; }
+      .more-servers-title { font-family: var(--display); font-weight: 700; font-size: 1.2rem; line-height: 1.2; }
+      .more-servers-desc { color: var(--muted); font-size: 0.95rem; line-height: 1.45; }
+      .more-servers-go { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: #99f6e4; white-space: nowrap; }
+      .more-servers-go svg { width: 13px; height: 13px; }
+      .more-servers-card:hover .more-servers-go { text-decoration: underline; }
+
+      .footer { border-top: 1px solid var(--line); padding: 36px 0 calc(36px + env(safe-area-inset-bottom, 0px)); background: var(--bg-2); }
+      .foot-inner { display: grid; gap: 14px; }
+      .foot-links { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+      .foot-links a { color: var(--text); text-decoration: none; font-size: 14.5px; }
+      .foot-links a:hover { color: #99f6e4; }
+      .footer p { margin: 0; color: var(--muted); font-size: 13px; max-width: 70em; }
+
+      /* Responsive */
+      @media (max-width: 960px) {
+        .hero { padding-top: 64px; }
+        .hero-grid, .safety { grid-template-columns: minmax(0, 1fr); gap: 48px; }
+        .examples, .features { grid-template-columns: repeat(2, 1fr); }
+        .steps { grid-template-columns: minmax(0, 1fr); }
+        .chat-body { min-height: 0; }
+        .hero.scene { padding-bottom: 0; display: flex; flex-direction: column; }
+        .hero.scene .hero-grid { grid-template-columns: minmax(0, 1fr); }
+        .hero.scene .scene-art { order: 2; position: relative; left: auto; bottom: auto; transform: none; display: block; width: 100%; height: 260px; margin-top: 24px; }
+      }
+      @media (max-width: 640px) {
+        .wrap { width: calc(100% - 32px); }
+        .hide-sm { display: none; }
+        .examples, .features, .compat { grid-template-columns: minmax(0, 1fr); }
+        .stats { grid-template-columns: repeat(2, 1fr); }
+        .stats div:nth-child(3) { border-left: none; }
+        .stats div:nth-child(n + 3) { border-top: 1px solid var(--line); }
+        .section { padding-top: 80px; }
+        .compat > div { padding: 24px; }
+        .pull { display: flex; }
+        .pulls { align-items: stretch; }
+        .pull-tag { min-width: 0; }
+        .call { flex-wrap: wrap; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { animation: none !important; transition: none !important; }
+        html { scroll-behavior: auto; }
+      }
+    </style>
+  </body>
+</html>

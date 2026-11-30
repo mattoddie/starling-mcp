@@ -6,5 +6,19 @@ For starling-mcp, the "public API" is the set of tool names, their arguments, th
 
 ## [Unreleased]
 
-- Scaffold from the family template: HTTP server, audit log, tool framework, docs generator, MCP Bundle builder, Docker image and release workflows. No tools yet.
-- Add the insights toolset: `starling_spending_summary`, `starling_find_recurring`, `starling_upcoming_payments`, `starling_income`, `starling_owner_pay`, `starling_balance_history` and `starling_find_unusual`.
+The first release (0.1.0): an unofficial, read-only MCP server for Starling Bank with 19 tools in 6 toolsets (18 enabled by default, plus the opt-in `raw` tool) and 5 prompts. It can never move money: there are no payment or transfer tools and the client only sends `GET` requests.
+
+### Added
+
+- **accounts** toolset: `starling_get_overview`, `starling_get_account`, `starling_list_cards` and `starling_get_token_info`, which reports a token's scopes and warns if it can do more than read.
+- **transactions** toolset: `starling_list_transactions` (filters by direction, status, category, counterparty, amount, space, receipt and country; each row has its class and the reason for it), `starling_get_transaction` and `starling_export_transactions` (Starling's CSV statement).
+- **insights** toolset: `starling_spending_summary`, `starling_find_recurring`, `starling_upcoming_payments`, `starling_income`, `starling_owner_pay`, `starling_balance_history` and `starling_find_unusual`. Every result states what it left out (moves between your own accounts, owner pay, pending items) and how much.
+- **bills** toolset: `starling_list_direct_debits`, `starling_list_standing_orders` and `starling_list_payees`.
+- **spaces** toolset: `starling_list_spaces`.
+- **raw** toolset, opt-in (left out of `all`): `starling_rest_get`, a `GET` to any `/api/v2/...` path. It returns identifiers unmasked, and its calls are written to the audit log if one is set.
+- Five prompts: `monthly_review`, `subscription_audit`, `payday_check`, `business_month_end` and `find_savings`.
+- Configuration: `STARLING_ACCESS_TOKEN` (and `STARLING_ACCESS_TOKEN_<NAME>` for more account holders, such as a business account), `STARLING_OWN_ACCOUNTS`, `STARLING_COMPANY_ACCOUNTS`, `STARLING_YEAR_END`, `STARLING_SHOW_IDENTIFIERS`, `STARLING_CACHE_SECONDS`, `STARLING_TOOLSETS`, `STARLING_API_URL`, `STARLING_TIMEOUT_MS` and `STARLING_AUDIT_LOG`, plus `MCP_TRANSPORT`, `MCP_HTTP_HOST`, `MCP_HTTP_PORT`, `MCP_AUTH_TOKEN`, `MCP_ALLOWED_HOSTS` and `MCP_ALLOW_UNAUTHENTICATED`. Each can be read from a file with `<NAME>_FILE`.
+- Owner pay and internal moves: pay between your company and you is owner pay on both sides, moves between your own accounts are internal, and counterparties that look like you but aren't listed are reported as possible own accounts.
+- Periods: calendar months and years, rolling windows, UK tax years, and the company's accounting year when `STARLING_YEAR_END` is set. Paydays move around England and Wales bank holidays, known for 2020 to 2030.
+- Safety: a start-up warning for tokens that can do more than read, identifiers masked as `••••1234` unless `STARLING_SHOW_IDENTIFIERS=true`, the token redacted from all output, no redirects, `https` only, a 64 MiB response cap and back-off on `429`.
+- Packaging: static binaries for macOS, Linux and Windows, a distroless Docker image for `linux/amd64` and `linux/arm64`, MCP Bundles (`.mcpb`) for Claude Desktop, an MCP Registry entry (`io.github.mattoddie/starling-mcp`) and the documentation site at starling-mcp.mattoddie.dev.
