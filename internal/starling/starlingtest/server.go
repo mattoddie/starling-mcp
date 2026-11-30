@@ -319,7 +319,7 @@ func (s *Server) standingOrders(w http.ResponseWriter, q map[string][]string, se
 	if len(seg) == 7 {
 		var out []map[string]any
 		for _, o := range s.f.StandingOrders[key] {
-			out = append(out, map[string]any{"paymentOrderUid": o.UID, "amount": o.Amount, "reference": o.Reference,
+			out = append(out, map[string]any{"paymentOrderUid": o.UID, "payeeUid": o.PayeeUID, "amount": o.Amount, "reference": o.Reference,
 				"categoryUid": o.CategoryUID, "nextDate": day(o.NextDate),
 				"standingOrderRecurrence": map[string]any{"frequency": o.Frequency}})
 		}

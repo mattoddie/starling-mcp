@@ -64,12 +64,13 @@ type MandatePayment struct {
 }
 
 // StandingOrder is a recurring payment. PayeeName is not provided by the
-// standing orders endpoint and stays empty.
+// standing orders endpoint and stays empty: look it up from PayeeUID in the
+// payees list.
 type StandingOrder struct {
-	UID, Reference, PayeeName, CategoryUID string
-	Amount                                 Money
-	Frequency                              string
-	NextDate                               time.Time
+	UID, Reference, PayeeName, PayeeUID, CategoryUID string
+	Amount                                           Money
+	Frequency                                        string
+	NextDate                                         time.Time
 }
 
 // Payee is a saved payee.

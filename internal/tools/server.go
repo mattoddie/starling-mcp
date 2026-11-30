@@ -30,6 +30,7 @@ func NewServer(h *Holders, opts config.Tools, registered map[string]Info) *mcp.S
 	c := &Context{Server: s, Tools: opts, Holders: h, Registered: registered, audit: newAuditLog(opts.AuditLog, h.Redact)}
 	registerAccounts(c)
 	registerTransactions(c)
+	registerInsights(c)
 	registerPrompts(s)
 	return s
 }

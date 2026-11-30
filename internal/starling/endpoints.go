@@ -370,6 +370,7 @@ func (c *Client) StandingOrders(ctx context.Context, accountUID, categoryUID str
 	var w struct {
 		StandingOrders []struct {
 			UID         string   `json:"paymentOrderUid"`
+			PayeeUID    string   `json:"payeeUid"`
 			Amount      Money    `json:"amount"`
 			Reference   string   `json:"reference"`
 			CategoryUID string   `json:"categoryUid"`
@@ -384,7 +385,7 @@ func (c *Client) StandingOrders(ctx context.Context, accountUID, categoryUID str
 	}
 	out := make([]StandingOrder, 0, len(w.StandingOrders))
 	for _, s := range w.StandingOrders {
-		out = append(out, StandingOrder{UID: s.UID, Reference: s.Reference, CategoryUID: s.CategoryUID,
+		out = append(out, StandingOrder{UID: s.UID, PayeeUID: s.PayeeUID, Reference: s.Reference, CategoryUID: s.CategoryUID,
 			Amount: s.Amount, Frequency: s.Recurrence.Frequency, NextDate: s.NextDate.time()})
 	}
 	return out, nil

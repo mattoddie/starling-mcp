@@ -52,7 +52,7 @@ func fixture() starlingtest.Fixture {
 			Created: at("2023-01-01T00:00:00Z"), LastPayment: &starling.MandatePayment{Date: at("2024-02-01T00:00:00Z"), Amount: gbp(999)}}},
 		MandatePayments: map[string][]starling.MandatePayment{"m-1": {
 			{Date: at("2023-12-01T00:00:00Z"), Amount: gbp(999)}, {Date: at("2024-02-01T00:00:00Z"), Amount: gbp(999)}}},
-		StandingOrders: map[string][]starling.StandingOrder{acct + "/" + cat: {{UID: "so-1", Reference: "Rent", CategoryUID: cat,
+		StandingOrders: map[string][]starling.StandingOrder{acct + "/" + cat: {{UID: "so-1", PayeeUID: "payee-1", Reference: "Rent", CategoryUID: cat,
 			Amount: gbp(80000), Frequency: "MONTHLY", NextDate: at("2024-04-01T00:00:00Z")}}},
 		Upcoming: map[string][]time.Time{"so-1": {at("2024-04-01T00:00:00Z"), at("2024-05-01T00:00:00Z"), at("2024-06-01T00:00:00Z")}},
 		Payees: []starling.Payee{{UID: "payee-1", Name: "Landlord", Type: "INDIVIDUAL",
@@ -175,7 +175,7 @@ func TestEndpointsDecode(t *testing.T) {
 	t.Run("standing orders", func(t *testing.T) {
 		s, err := c.StandingOrders(ctx, acct, cat)
 		if err != nil || len(s) != 1 || s[0].UID != "so-1" || s[0].Frequency != "MONTHLY" || s[0].Amount != gbp(80000) ||
-			s[0].Reference != "Rent" || !s[0].NextDate.Equal(at("2024-04-01T00:00:00Z")) {
+			s[0].Reference != "Rent" || s[0].PayeeUID != "payee-1" || !s[0].NextDate.Equal(at("2024-04-01T00:00:00Z")) {
 			t.Errorf("%+v %v", s, err)
 		}
 	})
