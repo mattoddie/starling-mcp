@@ -497,9 +497,10 @@ func sameSlot(a, b time.Time, days int) bool {
 func isLastDay(t time.Time) bool { return t.AddDate(0, 0, 1).Day() == 1 }
 
 // NextPayday picks the income stream that says when the next payday is: the
-// earliest expected on or after from (a UK day) among streams with a positive
-// amount and a confidence above low, preferring owner pay and salary over
-// other kinds when there are any, and the larger typical amount on a tie. It
+// largest typical amount among streams expected on or after from (a UK day)
+// with a positive amount and a confidence above low, preferring owner pay and
+// salary over other kinds when there are any, and the earlier date on a tie
+// (so a small salary-labelled side stream never sets payday). It
 // returns nil when no stream qualifies.
 func NextPayday(income []IncomeStream, from time.Time) *IncomeStream {
 	fromD := ukDay(from)
@@ -512,8 +513,8 @@ func NextPayday(income []IncomeStream, from time.Time) *IncomeStream {
 			if s.NextExpected.IsZero() || ukDay(s.NextExpected).Before(fromD) || s.Typical.MinorUnits <= 0 || s.Confidence == "low" || (pay && !isPay) {
 				continue
 			}
-			if best == nil || s.NextExpected.Before(best.NextExpected) ||
-				(s.NextExpected.Equal(best.NextExpected) && s.Typical.MinorUnits > best.Typical.MinorUnits) {
+			if best == nil || s.Typical.MinorUnits > best.Typical.MinorUnits ||
+				(s.Typical.MinorUnits == best.Typical.MinorUnits && s.NextExpected.Before(best.NextExpected)) {
 				c := s
 				best = &c
 			}

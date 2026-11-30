@@ -523,6 +523,9 @@ func TestEmptyAccount(t *testing.T) {
 		}
 		note, _ := out["note"].(string)
 		if name == "starling_upcoming_payments" {
+			if out["empty"] != true {
+				t.Errorf("upcoming: empty flag missing: %s", text)
+			}
 			acc := out["accounts"].([]any)[0].(map[string]any)
 			note, _ = acc["note"].(string)
 		}

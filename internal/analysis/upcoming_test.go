@@ -284,17 +284,24 @@ func TestNextPayday(t *testing.T) {
 		{Source: "Guess", Typical: gbp(100), NextExpected: ukd(2026, 12, 2), Kind: "owner-pay", Confidence: "low"},
 		{Source: "Past", Typical: gbp(100), NextExpected: ukd(2026, 11, 20), Kind: "salary", Confidence: "high"},
 	}
-	if p := NextPayday(inc, from); p == nil || p.Source != "Salary early" {
-		t.Errorf("preferring pay kinds: %+v", p)
+	if p := NextPayday(inc, from); p == nil || p.Source != "Salary late" {
+		t.Errorf("largest pay-kind stream wins (3,000 on the 28th over 2,500 on the 24th): %+v", p)
+	}
+	side := []IncomeStream{
+		{Source: "Side", Typical: gbp(40000), NextExpected: ukd(2026, 12, 5), Kind: "salary", Confidence: "high"},
+		{Source: "Main", Typical: gbp(300000), NextExpected: ukd(2026, 12, 25), Kind: "salary", Confidence: "high"},
+	}
+	if p := NextPayday(side, from); p == nil || p.Source != "Main" {
+		t.Errorf("a small side stream must not set payday: %+v", p)
 	}
 	if p := NextPayday(inc[:1], from); p == nil || p.Source != "Retainer" {
 		t.Errorf("fallback to other kinds: %+v", p)
 	}
 	tie := []IncomeStream{
-		{Source: "Small", Typical: gbp(100), NextExpected: ukd(2026, 12, 24), Kind: "salary"},
-		{Source: "Big", Typical: gbp(500), NextExpected: ukd(2026, 12, 24), Kind: "owner-pay"},
+		{Source: "Later", Typical: gbp(500), NextExpected: ukd(2026, 12, 26), Kind: "salary"},
+		{Source: "Earlier", Typical: gbp(500), NextExpected: ukd(2026, 12, 24), Kind: "owner-pay"},
 	}
-	if p := NextPayday(tie, from); p == nil || p.Source != "Big" {
+	if p := NextPayday(tie, from); p == nil || p.Source != "Earlier" {
 		t.Errorf("tie: %+v", p)
 	}
 	if p := NextPayday(inc[3:], from); p != nil {

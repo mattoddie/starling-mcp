@@ -560,6 +560,7 @@ func (c *Context) upcomingPayments(ctx context.Context, in upcomingIn) (any, err
 		scheduled = ins.scheduledPayments(ctx, payees)
 	}
 	var views []map[string]any
+	empty := true
 	for _, x := range list {
 		a := x.a
 		known := ins.knownPayments(ctx, a, payees, scheduledFor(scheduled, a, accts))
@@ -588,6 +589,9 @@ func (c *Context) upcomingPayments(ctx context.Context, in upcomingIn) (any, err
 			v["note"] = fmt.Sprintf("Nothing is expected to go out of the main balance between %s and %s: no standing orders, scheduled payments or direct debits fall in it, and no recurring payments are detected in %s of history.",
 				ukDate(res.From), ukDate(res.To), monthsText(defaultHistoryDays))
 		}
+		if len(items) > 0 {
+			empty = false
+		}
 		views = append(views, v)
 	}
 	notes := []string{}
@@ -596,6 +600,9 @@ func (c *Context) upcomingPayments(ctx context.Context, in upcomingIn) (any, err
 	}
 	notes = append(notes, "This forecasts the main balance only: spending spaces' own bills are not included. Pending card payments are not included either, so the balance after is optimistic by whatever is still pending. Detected payments are estimates from past payments; standing orders, scheduled payments and direct debit mandates are as Starling reports them.")
 	out := map[string]any{"accounts": views, "note": strings.Join(notes, "; ")}
+	if empty {
+		out["empty"] = true
+	}
 	return ins.result(ctx, out), nil
 }
 
