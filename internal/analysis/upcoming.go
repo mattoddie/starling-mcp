@@ -24,8 +24,8 @@ type Upcoming struct {
 // UpcomingResult is what is going out between From and To (both inclusive).
 // Total and BalanceAfter count only items in BalanceNow's currency; items in
 // another currency are listed, never added in, and totalled per currency in
-// Excluded. Pending card payments are in neither BalanceNow nor the forecast,
-// so BalanceAfter is optimistic by whatever is still pending.
+// Excluded. Pending payments are not in the forecast: pass a balance they are
+// already taken off (the effective balance).
 type UpcomingResult struct {
 	From, To     time.Time
 	Items        []Upcoming

@@ -594,7 +594,7 @@ func (c *Context) upcomingPayments(ctx context.Context, in upcomingIn) (any, err
 	for _, x := range list {
 		a := x.a
 		known := ins.knownPayments(ctx, a, payees, scheduledFor(scheduled, a, accts))
-		res := analysis.UpcomingPayments(known, x.rec, x.inc, x.bal.Cleared, today, to)
+		res := analysis.UpcomingPayments(known, x.rec, x.inc, x.bal.Effective, today, to) // as the app shows it: cleared less pending card payments
 		items := make([]map[string]any, 0, len(res.Items))
 		for _, it := range res.Items {
 			row := map[string]any{"date": ukDate(it.Date), "counterparty": it.Counterparty, "amount": money(it.Amount), "kind": it.Kind, "basis": it.Basis}
@@ -628,7 +628,7 @@ func (c *Context) upcomingPayments(ctx context.Context, in upcomingIn) (any, err
 	if fallback != "" {
 		notes = append(notes, fallback)
 	}
-	notes = append(notes, "This forecasts the main balance only: spending spaces' own bills are not included. Pending card payments are not included either, so the balance after is optimistic by whatever is still pending. Detected payments are estimates from past payments; standing orders, scheduled payments and direct debit mandates are as Starling reports them.")
+	notes = append(notes, "This forecasts the main balance only: spending spaces' own bills are not included. balanceNow is the effective balance (the cleared balance less pending card payments, as the Starling app shows it), so pending payments are already taken off. Detected payments are estimates from past payments; standing orders, scheduled payments and direct debit mandates are as Starling reports them.")
 	out := map[string]any{"accounts": views, "note": strings.Join(notes, "; ")}
 	if empty {
 		out["empty"] = true
@@ -890,7 +890,7 @@ func registerInsights(c *Context) {
 		c.findRecurring)
 
 	add(c, Def{Toolset: "insights", Name: "starling_upcoming_payments", Title: "Starling upcoming payments", Idempotent: true, Gate: Read,
-		Description: "Use for questions like \"what's coming out before payday?\" or \"will I have enough this month?\". It forecasts the main balance only: spending spaces' own bills are not included. What is due to go out from today until your next payday (default), a date or N days: standing orders, scheduled payments and direct debits as Starling knows them, plus detected recurring payments as estimates, with the balance now and after. Pending card payments are not included, so the balance after is optimistic by whatever is still pending. Payments in another currency are listed but not added to the total."},
+		Description: "Use for questions like \"what's coming out before payday?\" or \"will I have enough this month?\". It forecasts the main balance only: spending spaces' own bills are not included. What is due to go out from today until your next payday (default), a date or N days: standing orders, scheduled payments and direct debits as Starling knows them, plus detected recurring payments as estimates, with the balance now and after. The balance now is the effective balance (cleared less pending card payments, as the Starling app shows it). Payments in another currency are listed but not added to the total."},
 		c.upcomingPayments)
 
 	add(c, Def{Toolset: "insights", Name: "starling_income", Title: "Starling income", Idempotent: true, Gate: Read,

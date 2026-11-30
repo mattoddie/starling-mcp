@@ -34,7 +34,7 @@ Only `GET` requests are made. If Starling removes or renames something, the affe
 - **Rate limits.** Starling doesn't publish them. starling-mcp keeps requests few, caches the feed in memory for `STARLING_CACHE_SECONDS`, fetches long periods in chunks and backs off when Starling answers `429 Too Many Requests`.
 - **Starling's own insights aren't in the API.** The analysis tools work it out from the feed, so they only know what the feed shows. A payment categorised oddly by Starling is categorised oddly here.
 - **Recurring detection** needs history: at least 3 payments (2 for quarterly or annual). A new subscription won't appear as recurring yet.
-- **Forecasts are estimates.** `starling_upcoming_payments` covers the main balance only, and not pending card payments.
+- **Forecasts are estimates.** `starling_upcoming_payments` covers the main balance only, starting from the effective balance (pending card payments already taken off).
 - **Bank holidays** are known for England and Wales for 2020 to 2030, for moving paydays.
 - **Balance history** is rebuilt backwards from today's balance and settled transactions.
 - **The detectors weren't tuned on real accounts.** They were built and tested on synthetic data and Starling's published schemas. If one misses something, please report it.

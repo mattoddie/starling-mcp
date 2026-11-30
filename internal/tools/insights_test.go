@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -199,6 +200,26 @@ func TestFindUnusualLimit(t *testing.T) {
 	}
 }
 
+// pence reads a shown amount such as "£1,234.56" or "-£5.00" back as minor units.
+func pence(t *testing.T, s string) int64 {
+	t.Helper()
+	neg := strings.HasPrefix(s, "-")
+	digits := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, s)
+	n, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil {
+		t.Fatalf("amount %q: %v", s, err)
+	}
+	if neg {
+		n = -n
+	}
+	return n
+}
+
 func TestUpcomingPayments(t *testing.T) {
 	var cat string
 	h := insightHolders(t, synth.Personal, "INDIVIDUAL", func(g *synth.Generated, f *starlingtest.Fixture) {
@@ -210,6 +231,11 @@ func TestUpcomingPayments(t *testing.T) {
 			Amount: starling.Money{Currency: "GBP", MinorUnits: 80000}, Frequency: "MONTHLY", NextDate: testNow.AddDate(0, 0, 3)}}}
 		f.Scheduled = map[string][]starling.ScheduledPayment{"payee-1": {{PayeeUID: "payee-1", PayeeName: "Orchard Lettings", Reference: "Deposit", CategoryUID: cat,
 			Amount: starling.Money{Currency: "GBP", MinorUnits: 5000}, NextDate: testNow.AddDate(0, 0, 5)}}}
+		// £34.56 of card payments still pending: the effective balance is £1,200.00.
+		bal := f.Balances[a.UID]
+		bal.Effective = starling.Money{Currency: "GBP", MinorUnits: 120000}
+		bal.PendingTransactions = starling.Money{Currency: "GBP", MinorUnits: 3456}
+		f.Balances[a.UID] = bal
 	})
 	var out struct {
 		Accounts []struct {
@@ -234,8 +260,11 @@ func TestUpcomingPayments(t *testing.T) {
 			est++
 		}
 	}
-	if rent == 0 || sched != 1 || est == 0 || a.BalanceNow != "£1,234.56" || !strings.Contains(out.Note, "Pending card payments are not included") {
+	if rent == 0 || sched != 1 || est == 0 || a.BalanceNow != "£1,200.00" || !strings.Contains(out.Note, "effective balance") {
 		t.Errorf("rent %d sched %d est %d: %+v", rent, sched, est, out)
+	}
+	if pence(t, a.BalanceAfter) != 120000-pence(t, a.TotalOut) {
+		t.Errorf("balanceAfter %s is not the effective balance less %s", a.BalanceAfter, a.TotalOut)
 	}
 	for _, until := range []string{"payday", "", "2026-12-20"} {
 		callJSON(t, h, "starling_upcoming_payments", map[string]any{"until": until}, &out)

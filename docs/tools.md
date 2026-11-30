@@ -233,7 +233,7 @@ Use for questions like "where did my money go last month?" or "how does this mon
 
 🟢 read
 
-Use for questions like "what's coming out before payday?" or "will I have enough this month?". It forecasts the main balance only: spending spaces' own bills are not included. What is due to go out from today until your next payday (default), a date or N days: standing orders, scheduled payments and direct debits as Starling knows them, plus detected recurring payments as estimates, with the balance now and after. Pending card payments are not included, so the balance after is optimistic by whatever is still pending. Payments in another currency are listed but not added to the total.
+Use for questions like "what's coming out before payday?" or "will I have enough this month?". It forecasts the main balance only: spending spaces' own bills are not included. What is due to go out from today until your next payday (default), a date or N days: standing orders, scheduled payments and direct debits as Starling knows them, plus detected recurring payments as estimates, with the balance now and after. The balance now is the effective balance (cleared less pending card payments, as the Starling app shows it). Payments in another currency are listed but not added to the total.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
