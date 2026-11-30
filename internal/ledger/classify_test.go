@@ -99,6 +99,19 @@ func TestClassifyRules(t *testing.T) {
 	}
 }
 
+func TestOwnerPayKindWholeWords(t *testing.T) {
+	r := Rules{HolderType: "INDIVIDUAL", CompanyAccounts: []config.AccountMatch{{Name: "SMITH CONSULTING LTD"}}}
+	for ref, want := range map[string]string{
+		"individual savings": "", "withdrawing": "", "dividend Q2": "dividend", "DIV1": "dividend", "Divs Jun": "dividend",
+		"J SMITH DRAWINGS": "drawings", "Nov salary": "salary", "WAGES": "salary", "payroll-11": "salary", "divider": "",
+	} {
+		it := item("IN", "FASTER_PAYMENTS_IN", func(i *starling.FeedItem) { i.CounterPartyName = "Smith Consulting Ltd"; i.Reference = ref })
+		if g := Classify([]starling.FeedItem{it}, Account{}, r)[0]; g.Class != OwnerPay || g.OwnerPayKind != want {
+			t.Errorf("reference %q: %s kind %q, want owner_pay %q", ref, g.Class, g.OwnerPayKind, want)
+		}
+	}
+}
+
 func TestClassifyFields(t *testing.T) {
 	r := Rules{Spaces: map[string]string{"sp": "Holiday"}}
 	main := Classify([]starling.FeedItem{item("OUT", "MASTER_CARD", nil)}, Account{UID: "a1", Name: "Personal"}, r)[0]

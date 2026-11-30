@@ -110,13 +110,24 @@ func ownerPayKind(it starling.FeedItem) string {
 	if k, ok := ownerPayCategories[it.SpendingCategory]; ok {
 		return k
 	}
-	ref := strings.ToLower(it.Reference)
+	// Whole words only, so "individual" is not a dividend and "withdrawing" not drawings.
+	words := strings.FieldsFunc(strings.ToLower(it.Reference), func(r rune) bool { return !unicode.IsLetter(r) })
+	has := func(match func(string) bool) bool {
+		for _, w := range words {
+			if match(w) {
+				return true
+			}
+		}
+		return false
+	}
 	switch {
-	case strings.Contains(ref, "salary"), strings.Contains(ref, "wage"), strings.Contains(ref, "payroll"):
+	case has(func(w string) bool {
+		return w == "salary" || w == "salaries" || w == "wage" || w == "wages" || w == "payroll"
+	}):
 		return "salary"
-	case strings.Contains(ref, "div"):
+	case has(func(w string) bool { return w == "div" || w == "divs" || w == "divi" || strings.HasPrefix(w, "dividend") }):
 		return "dividend"
-	case strings.Contains(ref, "drawing"):
+	case has(func(w string) bool { return w == "drawing" || w == "drawings" }):
 		return "drawings"
 	}
 	return "" // no signal: unlabelled, not drawings
