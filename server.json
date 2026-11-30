@@ -1,0 +1,90 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.mattoddie/starling-mcp",
+  "title": "Starling Bank (starling-mcp)",
+  "description": "Starling Bank balances, transactions, spending, bills and Spaces, read-only",
+  "repository": {
+    "url": "https://github.com/mattoddie/starling-mcp",
+    "source": "github"
+  },
+  "websiteUrl": "https://starling-mcp.mattoddie.dev",
+  "version": "0.0.0-dev",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/mattoddie/starling-mcp:0.0.0-dev",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "MCP_TRANSPORT",
+          "description": "The image serves HTTP by default; this runs it over stdio.",
+          "value": "stdio"
+        },
+        {
+          "name": "STARLING_ACCESS_TOKEN",
+          "description": "A Starling personal access token, from developer.starlingbank.com under Personal Access. Tick only read scopes.",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "STARLING_TOOLSETS",
+          "description": "Comma-separated toolsets to expose: accounts, transactions, insights, bills, spaces, raw. Empty means all, which leaves out raw: name it (all,raw) to enable it."
+        },
+        {
+          "name": "STARLING_AUDIT_LOG",
+          "description": "stderr, or a file path, to record audited calls as JSON lines. A file needs a volume."
+        }
+      ]
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/mattoddie/starling-mcp/releases/download/v0.0.0-dev/starling-mcp-0.0.0-dev-darwin-arm64.mcpb",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": {
+        "type": "stdio"
+      }
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/mattoddie/starling-mcp/releases/download/v0.0.0-dev/starling-mcp-0.0.0-dev-darwin-amd64.mcpb",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": {
+        "type": "stdio"
+      }
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/mattoddie/starling-mcp/releases/download/v0.0.0-dev/starling-mcp-0.0.0-dev-windows-amd64.mcpb",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": {
+        "type": "stdio"
+      }
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/mattoddie/starling-mcp/releases/download/v0.0.0-dev/starling-mcp-0.0.0-dev-windows-arm64.mcpb",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": {
+        "type": "stdio"
+      }
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/mattoddie/starling-mcp/releases/download/v0.0.0-dev/starling-mcp-0.0.0-dev-linux-amd64.mcpb",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": {
+        "type": "stdio"
+      }
+    },
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/mattoddie/starling-mcp/releases/download/v0.0.0-dev/starling-mcp-0.0.0-dev-linux-arm64.mcpb",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

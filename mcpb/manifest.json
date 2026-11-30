@@ -1,0 +1,79 @@
+{
+  "manifest_version": "0.3",
+  "name": "starling-mcp",
+  "display_name": "Starling Bank (starling-mcp)",
+  "version": "0.0.0-dev",
+  "description": "Your Starling Bank balances, transactions, spending, bills and Spaces, read-only.",
+  "long_description": "An open-source, read-only MCP server for **Starling Bank** customers in the UK. Ask about your money in plain English: balances, what you spent and where, recurring payments, upcoming bills, income and Spaces.\n\n- **Read-only.** It only ever reads your account. It never moves money, and no tool can.\n- **Your token, your scopes.** Create a personal access token with only the read scopes you want to share. A token with payment scopes is flagged at startup.\n- **Identifiers masked.** Account numbers, IBANs and addresses are masked unless you ask to see them.\n- **Secret-safe.** Your access token never appears in output or logs.\n\nstarling-mcp is an independent community project, not affiliated with or endorsed by Starling Bank.",
+  "author": {
+    "name": "Matt Oddie",
+    "url": "https://github.com/mattoddie"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mattoddie/starling-mcp"
+  },
+  "homepage": "https://starling-mcp.mattoddie.dev",
+  "documentation": "https://starling-mcp.mattoddie.dev/docs/clients/#claude-desktop",
+  "support": "https://github.com/mattoddie/starling-mcp/issues",
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/starling-mcp",
+    "mcp_config": {
+      "command": "${__dirname}/server/starling-mcp",
+      "args": [],
+      "env": {
+        "MCP_TRANSPORT": "stdio",
+        "STARLING_ACCESS_TOKEN": "${user_config.access_token}",
+        "STARLING_TOOLSETS": "${user_config.toolsets}",
+        "STARLING_AUDIT_LOG": "${user_config.audit_log}"
+      },
+      "platform_overrides": {
+        "win32": {
+          "command": "${__dirname}/server/starling-mcp.exe"
+        }
+      }
+    }
+  },
+  "tools": [],
+  "tools_generated": true,
+  "prompts": [],
+  "keywords": [
+    "starling",
+    "starling-bank",
+    "banking",
+    "transactions",
+    "spending",
+    "uk"
+  ],
+  "license": "MIT",
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ]
+  },
+  "user_config": {
+    "access_token": {
+      "type": "string",
+      "title": "Personal access token",
+      "description": "A Starling personal access token, from developer.starlingbank.com under Personal Access (https://developer.starlingbank.com/personal/list). Tick only read scopes.",
+      "sensitive": true,
+      "required": true
+    },
+    "toolsets": {
+      "type": "string",
+      "title": "Toolsets",
+      "description": "Optional comma-separated list to expose fewer tools, e.g. accounts,transactions. Choose from accounts, transactions, insights, bills, spaces and raw. Empty means all except raw, which gives broad API access and must be named (all,raw) to be enabled.",
+      "default": ""
+    },
+    "audit_log": {
+      "type": "string",
+      "title": "Audit log file",
+      "description": "Optional full path to a file, e.g. /Users/you/starling-mcp-audit.jsonl, where audited calls are appended as JSON lines. The file is created if it doesn't exist; its folder must exist. stderr writes the lines to Claude Desktop's MCP log instead. Off when left empty.",
+      "default": ""
+    }
+  }
+}

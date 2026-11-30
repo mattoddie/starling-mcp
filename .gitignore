@@ -1,1 +1,8 @@
 .superpowers/
+/bin/
+/dist/
+/.build/
+.env
+*.test
+*.out
+coverage.*

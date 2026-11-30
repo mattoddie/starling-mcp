@@ -1,0 +1,60 @@
+name: 🐛 Bug report
+description: Something doesn't work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please check [Troubleshooting](https://starling-mcp.mattoddie.dev/docs/troubleshooting/) first.
+        **Remove your access token, account number, sort code, IBAN, account and transaction IDs, names and address** from anything you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: tool
+    attributes:
+      label: Tool(s) involved
+      placeholder: e.g. starling_list_transactions
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Error output
+      description: The tool error text and/or `docker compose logs starling-mcp` output, with private details removed.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: starling-mcp version
+      description: From `starling-mcp version`, or the image tag you run.
+      placeholder: e.g. 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: tariff
+    attributes:
+      label: Account type
+      description: Whether it is a personal, joint or business account, and anything unusual about it (Spaces, foreign currency, a business with several accounts).
+      placeholder: e.g. personal account with two Spaces
+  - type: input
+    id: access
+    attributes:
+      label: Settings
+      description: STARLING_TOOLSETS if not all, and whether you set STARLING_SHOW_IDENTIFIERS.
+      placeholder: e.g. toolsets all
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Transport and client
+      options:
+        - HTTP — Claude Code
+        - HTTP — other client
+        - stdio — Claude Desktop
+        - stdio — other client
+    validations:
+      required: true

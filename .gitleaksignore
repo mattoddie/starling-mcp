@@ -1,0 +1,3 @@
+# Fake credentials in tests and the mock API, not real secrets.
+# The CI smoke test uses a throwaway token for a container that exists only for the job.
+.github/workflows/ci.yml:curl-auth-header:119
