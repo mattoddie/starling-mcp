@@ -133,6 +133,7 @@ type insight struct {
 	h        *Holder
 	warnings []string
 	txns     []ledger.Txn // what suspected own accounts are looked for in
+	own      bool         // the tool reports suspected own accounts itself
 }
 
 func (c *Context) insight(in HolderArgs) (*insight, error) {
@@ -176,7 +177,7 @@ func (i *insight) result(ctx context.Context, out map[string]any) map[string]any
 	if len(i.warnings) > 0 {
 		out["warnings"] = i.warnings
 	}
-	if _, ok := out["suspected_own_accounts"]; !ok && len(i.txns) > 0 {
+	if !i.own && len(i.txns) > 0 {
 		if _, name, err := i.h.Details(ctx); err == nil {
 			if sus := ledger.SuspectOwn(i.txns, name); len(sus) > 0 {
 				out["suspected_own_accounts"] = suspectRows(sus)
@@ -187,14 +188,17 @@ func (i *insight) result(ctx context.Context, out map[string]any) map[string]any
 	return out
 }
 
-func summaryNote(p analysis.Period, s analysis.Summary, any bool) string {
-	if len(s.Currencies) > 0 {
-		return ""
-	}
+func summaryNote(p analysis.Period, s analysis.Summary, dir string, any bool) string {
 	if !any {
 		return fmt.Sprintf("No transactions in %s: the account has no activity in that period.", p.Label)
 	}
-	return fmt.Sprintf("Nothing counted in %s: every transaction was left out (see excluded).", p.Label)
+	for _, cs := range s.Currencies {
+		if len(cs.Groups) > 0 {
+			return ""
+		}
+	}
+	what := map[string]string{"out": "spending", "in": "income", "both": "spending or income"}[dir]
+	return fmt.Sprintf("No %s counted in %s: everything in it was left out or is of another kind (see excluded and the totals).", what, p.Label)
 }
 
 func (c *Context) spendingSummary(ctx context.Context, in summaryIn) (any, error) {
@@ -291,7 +295,7 @@ func (c *Context) spendingSummary(ctx context.Context, in summaryIn) (any, error
 	if s.Pending > 0 {
 		out["pendingIncluded"] = s.Pending
 	}
-	if note := summaryNote(p, s, len(txns) > 0); note != "" {
+	if note := summaryNote(p, s, dir, len(txns) > 0); note != "" {
 		out["note"] = note
 	}
 	return ins.result(ctx, out), nil
@@ -398,32 +402,15 @@ func untilDate(arg string, today time.Time, next *time.Time) (to time.Time, note
 	return d, "", nil
 }
 
-// nextPayday is the earliest expected income from today on, or nil.
-func nextPayday(streams []analysis.IncomeStream, today time.Time) *time.Time {
-	var best *analysis.IncomeStream
-	for i := range streams {
-		s := streams[i]
-		if s.NextExpected.IsZero() || s.Typical.MinorUnits <= 0 || ukDate(s.NextExpected) < ukDate(today) {
-			continue
-		}
-		if best == nil || s.NextExpected.Before(best.NextExpected) ||
-			(s.NextExpected.Equal(best.NextExpected) && s.Typical.MinorUnits > best.Typical.MinorUnits) {
-			best = &streams[i]
-		}
-	}
-	if best == nil {
-		return nil
-	}
-	d := time.Date(best.NextExpected.In(london).Year(), best.NextExpected.In(london).Month(), best.NextExpected.In(london).Day(), 0, 0, 0, 0, london)
-	return &d
-}
+// ukMidnight is the UK day of t at midnight.
+func ukMidnight(t time.Time) time.Time { return ukToday(t) }
 
-// knownPayments gathers what Starling itself says is coming: standing orders (named from the
-// payees list), their upcoming dates, direct debit mandates and, for the first account only
-// (payees are the holder's, not an account's), scheduled payments.
-func (i *insight) knownPayments(ctx context.Context, a starling.Account, payees []starling.Payee, withScheduled bool) analysis.KnownPayments {
+// knownPayments gathers what Starling itself says is coming out of the account's main
+// balance: standing orders (named from the payees list) and their upcoming dates, and direct
+// debit mandates, both of the main category; spending spaces' own bills are not forecast.
+func (i *insight) knownPayments(ctx context.Context, a starling.Account, payees []starling.Payee, scheduled []starling.ScheduledPayment) analysis.KnownPayments {
 	cl := i.h.Client()
-	known := analysis.KnownPayments{Upcoming: map[string][]time.Time{}}
+	known := analysis.KnownPayments{Upcoming: map[string][]time.Time{}, Scheduled: scheduled}
 	names := map[string]string{}
 	for _, p := range payees {
 		names[p.UID] = p.Name
@@ -446,37 +433,79 @@ func (i *insight) knownPayments(ctx context.Context, a starling.Account, payees 
 	if ms, err := cl.Mandates(ctx, a.UID); err != nil {
 		i.addWarnings("direct debit mandates could not be read: " + i.h.all.Redact(err.Error()))
 	} else {
-		known.Mandates = ms
-	}
-	if withScheduled {
-		type key struct {
-			payee, ref string
-			date       string
-			amount     starling.Money
-		}
-		seen := map[key]bool{}
-		for _, p := range payees {
-			for _, pa := range p.Accounts {
-				sps, err := cl.ScheduledPayments(ctx, p.UID, pa.UID)
-				if err != nil {
-					i.addWarnings("scheduled payments could not be read for every payee: " + i.h.all.Redact(err.Error()))
-					continue
-				}
-				for _, sp := range sps {
-					k := key{sp.PayeeUID, sp.Reference, ukDate(sp.NextDate), sp.Amount}
-					if seen[k] {
-						continue
-					}
-					seen[k] = true
-					if sp.PayeeName == "" {
-						sp.PayeeName = p.Name
-					}
-					known.Scheduled = append(known.Scheduled, sp)
-				}
+		for _, m := range ms {
+			if m.CategoryUID == "" || m.CategoryUID == a.DefaultCategory {
+				known.Mandates = append(known.Mandates, m)
 			}
 		}
 	}
 	return known
+}
+
+// scheduledPayments lists the scheduled payments of every saved payee, once.
+func (i *insight) scheduledPayments(ctx context.Context, payees []starling.Payee) []starling.ScheduledPayment {
+	type key struct {
+		payee, ref, date string
+		amount           starling.Money
+	}
+	seen := map[key]bool{}
+	var out []starling.ScheduledPayment
+	for _, p := range payees {
+		for _, pa := range p.Accounts {
+			sps, err := i.h.Client().ScheduledPayments(ctx, p.UID, pa.UID)
+			if err != nil {
+				i.addWarnings("scheduled payments could not be read for every payee: " + i.h.all.Redact(err.Error()))
+				continue
+			}
+			for _, sp := range sps {
+				k := key{sp.PayeeUID, sp.Reference, ukDate(sp.NextDate), sp.Amount}
+				if seen[k] {
+					continue
+				}
+				seen[k] = true
+				if sp.PayeeName == "" {
+					sp.PayeeName = p.Name
+				}
+				out = append(out, sp)
+			}
+		}
+	}
+	return out
+}
+
+// scheduledFor picks the scheduled payments paid from account a: those whose source category is
+// its main one or, when the API gives none, whose currency is the account's (the first account of
+// that currency among accts). Payments from a spending space are not forecast.
+func scheduledFor(all []starling.ScheduledPayment, a starling.Account, accts []starling.Account) []starling.ScheduledPayment {
+	first := true
+	for _, o := range accts {
+		if o.Currency == a.Currency {
+			first = o.UID == a.UID
+			break
+		}
+	}
+	var out []starling.ScheduledPayment
+	for _, sp := range all {
+		switch {
+		case sp.CategoryUID != "":
+			if sp.CategoryUID == a.DefaultCategory {
+				out = append(out, sp)
+			}
+		case sp.Amount.Currency == a.Currency && first:
+			out = append(out, sp)
+		}
+	}
+	return out
+}
+
+func mainFeed(txns []ledger.Txn) []ledger.Txn {
+	out := make([]ledger.Txn, 0, len(txns))
+	for _, t := range txns {
+		if t.Space == "" {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func (c *Context) upcomingPayments(ctx context.Context, in upcomingIn) (any, error) {
@@ -490,14 +519,16 @@ func (c *Context) upcomingPayments(ctx context.Context, in upcomingIn) (any, err
 	}
 	now := time.Now()
 	today := ukToday(now)
-	payees, perr := ins.h.Client().Payees(ctx)
-	if perr != nil {
-		ins.addWarnings("saved payees could not be read, so scheduled payments and standing order payee names are missing: " + ins.h.all.Redact(perr.Error()))
+	type acct struct {
+		a         starling.Account
+		rec       []analysis.Recurring
+		inc       []analysis.IncomeStream
+		bal       starling.Balance
+		scheduled []starling.ScheduledPayment
 	}
-	var views []map[string]any
-	var notes []string
-	empty := true
-	for n, a := range accts {
+	var all []analysis.IncomeStream
+	list := make([]acct, 0, len(accts))
+	for _, a := range accts {
 		bal, err := ins.h.Client().Balance(ctx, a.UID)
 		if err != nil {
 			return nil, err
@@ -506,17 +537,33 @@ func (c *Context) upcomingPayments(ctx context.Context, in upcomingIn) (any, err
 		if err != nil {
 			return nil, err
 		}
-		rec := analysis.FindRecurring(txns, now, "out")
-		inc := analysis.FindIncome(txns, now)
-		to, note, err := untilDate(in.Until, today, nextPayday(inc, today))
-		if err != nil {
-			return nil, err
-		}
-		if note != "" && !contains(notes, note) {
-			notes = append(notes, note)
-		}
-		known := ins.knownPayments(ctx, a, payees, n == 0 && perr == nil)
-		res := analysis.UpcomingPayments(known, rec, inc, bal.Cleared, today, to)
+		main := mainFeed(txns) // spending spaces' own payments are not paid from the main balance
+		x := acct{a: a, bal: bal, rec: analysis.FindRecurring(main, now, "out"), inc: analysis.FindIncome(main, now)}
+		all = append(all, x.inc...)
+		list = append(list, x)
+	}
+	// One payday for the holder, from the income on every main feed.
+	var next *time.Time
+	if p := analysis.NextPayday(all, today); p != nil {
+		d := ukMidnight(p.NextExpected)
+		next = &d
+	}
+	to, fallback, err := untilDate(in.Until, today, next)
+	if err != nil {
+		return nil, err
+	}
+	payees, perr := ins.h.Client().Payees(ctx)
+	var scheduled []starling.ScheduledPayment
+	if perr != nil {
+		ins.addWarnings("saved payees could not be read, so scheduled payments and standing order payee names are missing: " + ins.h.all.Redact(perr.Error()))
+	} else {
+		scheduled = ins.scheduledPayments(ctx, payees)
+	}
+	var views []map[string]any
+	for _, x := range list {
+		a := x.a
+		known := ins.knownPayments(ctx, a, payees, scheduledFor(scheduled, a, accts))
+		res := analysis.UpcomingPayments(known, x.rec, x.inc, x.bal.Cleared, today, to)
 		items := make([]map[string]any, 0, len(res.Items))
 		for _, it := range res.Items {
 			row := map[string]any{"date": ukDate(it.Date), "counterparty": it.Counterparty, "amount": money(it.Amount), "kind": it.Kind, "basis": it.Basis}
@@ -538,18 +585,17 @@ func (c *Context) upcomingPayments(ctx context.Context, in upcomingIn) (any, err
 			v["nextIncome"] = map[string]any{"source": res.NextIncome.Source, "expected": ukDate(res.NextIncome.NextExpected), "typical": money(res.NextIncome.Typical)}
 		}
 		if len(items) == 0 {
-			v["note"] = fmt.Sprintf("Nothing is expected to go out between %s and %s: no standing orders, scheduled payments or direct debits fall in it, and no recurring payments are detected in %s of history.",
+			v["note"] = fmt.Sprintf("Nothing is expected to go out of the main balance between %s and %s: no standing orders, scheduled payments or direct debits fall in it, and no recurring payments are detected in %s of history.",
 				ukDate(res.From), ukDate(res.To), monthsText(defaultHistoryDays))
-		} else {
-			empty = false
 		}
 		views = append(views, v)
 	}
-	out := map[string]any{"accounts": views,
-		"note": strings.Join(append(notes, "Pending card payments are not included, so the balance after is optimistic by whatever is still pending. Detected payments are estimates from past payments; standing orders, scheduled payments and direct debit mandates are as Starling reports them. Scheduled payments are shown against the first account."), "; ")}
-	if empty && len(views) > 0 {
-		out["empty"] = true
+	notes := []string{}
+	if fallback != "" {
+		notes = append(notes, fallback)
 	}
+	notes = append(notes, "This forecasts the main balance only: spending spaces' own bills are not included. Pending card payments are not included either, so the balance after is optimistic by whatever is still pending. Detected payments are estimates from past payments; standing orders, scheduled payments and direct debit mandates are as Starling reports them.")
+	out := map[string]any{"accounts": views, "note": strings.Join(notes, "; ")}
 	return ins.result(ctx, out), nil
 }
 
@@ -581,8 +627,8 @@ func (c *Context) income(ctx context.Context, in incomeIn) (any, error) {
 		rows = append(rows, row)
 	}
 	out := map[string]any{"historyDays": days, "streams": rows}
-	if next := nextPayday(streams, ukToday(now)); next != nil {
-		out["nextPayday"] = ukDate(*next)
+	if next := analysis.NextPayday(streams, ukToday(now)); next != nil {
+		out["nextPayday"] = ukDate(next.NextExpected)
 	}
 	if len(rows) == 0 {
 		out["note"] = fmt.Sprintf("No regular income found in %s of history. A regular source needs at least 3 payments (2 for quarterly or annual); one-off payments in are not shown.", monthsText(days))
@@ -626,6 +672,7 @@ func (c *Context) ownerPay(ctx context.Context, in ownerPayIn) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	ins.own = true
 	ah, name, err := ins.h.Details(ctx)
 	if err != nil {
 		return nil, err
@@ -706,7 +753,7 @@ func (c *Context) balanceHistory(ctx context.Context, in balanceIn) (any, error)
 			return nil, err
 		}
 		// Everything settled from the start of the period to now: the balance is walked back from today.
-		txns, err := ins.txnsIn(ctx, a.UID, p.From, today.AddDate(0, 0, 1))
+		txns, err := ins.txnsIn(ctx, a.UID, p.From.AddDate(0, 0, -7), today.AddDate(0, 0, 1))
 		if err != nil {
 			return nil, err
 		}
@@ -798,30 +845,30 @@ func (c *Context) findUnusual(ctx context.Context, in unusualIn) (any, error) {
 
 func registerInsights(c *Context) {
 	add(c, Def{Toolset: "insights", Name: "starling_spending_summary", Title: "Starling spending summary", Idempotent: true, Gate: Read,
-		Description: "Where the money went (or came from) in a period, grouped by category, merchant, month, week, weekday, country or space, optionally compared with the previous period or the same period last year. Totals are per currency, never mixed. Spending is net of refunds; internal moves between your own accounts and spaces and owner pay (salary, dividends, drawings) are left out of the totals and reported in `excluded` with what they came to. Pending payments are counted and flagged."},
+		Description: "Use for questions like \"where did my money go last month?\" or \"how does this month compare with last?\". Where the money went (or came from) in a period, grouped by category, merchant, month, week, weekday, country or space, optionally compared with the previous period or the same period last year. Totals are per currency, never mixed. Spending is net of refunds; internal moves between your own accounts and spaces and owner pay (salary, dividends, drawings) are left out of the totals and reported in `excluded` with what they came to. Pending payments are counted and flagged."},
 		c.spendingSummary)
 
 	add(c, Def{Toolset: "insights", Name: "starling_find_recurring", Title: "Starling recurring payments", Idempotent: true, Gate: Read,
-		Description: "Finds subscriptions, bills, standing orders and other regular payments from the transaction history: how often, how much, when next, the yearly cost, and any price rises (prices in the currency they are set in). Each stream has a status (active, new or stopped) and a confidence. A stream needs at least 3 payments (2 for quarterly or annual)."},
+		Description: "Use for questions like \"what subscriptions am I paying?\" or \"has anything gone up in price?\". Finds subscriptions, bills, standing orders and other regular payments from the transaction history: how often, how much, when next, the yearly cost, and any price rises (prices in the currency they are set in). Each stream has a status (active, new or stopped) and a confidence. A stream needs at least 3 payments (2 for quarterly or annual)."},
 		c.findRecurring)
 
 	add(c, Def{Toolset: "insights", Name: "starling_upcoming_payments", Title: "Starling upcoming payments", Idempotent: true, Gate: Read,
-		Description: "What is due to go out from today until your next payday (default), a date or N days: standing orders, scheduled payments and direct debits as Starling knows them, plus detected recurring payments as estimates, with the balance now and after. Pending card payments are not included, so the balance after is optimistic by whatever is still pending. Payments in another currency are listed but not added to the total."},
+		Description: "Use for questions like \"what's coming out before payday?\" or \"will I have enough this month?\". It forecasts the main balance only: spending spaces' own bills are not included. What is due to go out from today until your next payday (default), a date or N days: standing orders, scheduled payments and direct debits as Starling knows them, plus detected recurring payments as estimates, with the balance now and after. Pending card payments are not included, so the balance after is optimistic by whatever is still pending. Payments in another currency are listed but not added to the total."},
 		c.upcomingPayments)
 
 	add(c, Def{Toolset: "insights", Name: "starling_income", Title: "Starling income", Idempotent: true, Gate: Read,
-		Description: "Regular sources of money in: salary, owner pay from your own company, retainers and regular transfers, with how often, how much, the payday rule (such as 25th, or the working day before) and when the next payment is expected."},
+		Description: "Use for questions like \"when do I get paid?\" or \"what regular income do I have?\". Regular sources of money in: salary, owner pay from your own company, retainers and regular transfers, with how often, how much, the payday rule (such as 25th, or the working day before) and when the next payment is expected."},
 		c.income)
 
 	add(c, Def{Toolset: "insights", Name: "starling_owner_pay", Title: "Starling owner pay", Idempotent: true, Gate: Read,
-		Description: "What a company owner was paid (salary, dividends and drawings) by month and by UK tax year, for reconciling a director's pay. From a business holder it is money out to the owner; from a personal holder, money in from the company. A payment with no label takes the kind of its recurring stream (counted in kindInferred), otherwise it is unlabelled. Money moving back to the company is reported as returned. Own accounts not yet recognised are listed in suspected_own_accounts."},
+		Description: "Use for questions like \"what salary and dividends have I taken this tax year?\". What a company owner was paid (salary, dividends and drawings) by month and by UK tax year, for reconciling a director's pay. From a business holder it is money out to the owner; from a personal holder, money in from the company. A payment with no label takes the kind of its recurring stream (counted in kindInferred), otherwise it is unlabelled. Money moving back to the company is reported as returned. Own accounts not yet recognised are listed in suspected_own_accounts."},
 		c.ownerPay)
 
 	add(c, Def{Toolset: "insights", Name: "starling_balance_history", Title: "Starling balance history", Idempotent: true, Gate: Read,
-		Description: "The end-of-day cleared balance over a period, rebuilt from today's balance and the settled transactions: lowest, highest and average balance, the day of the month it is usually lowest, and evenly spaced daily points. One entry per account."},
+		Description: "Use for questions like \"how low did my balance get?\" or \"what's my usual balance?\". The end-of-day cleared balance over a period, rebuilt from today's balance and the settled transactions: lowest, highest and average balance, the day of the month it is usually lowest, and evenly spaced daily points. One entry per account."},
 		c.balanceHistory)
 
 	add(c, Def{Toolset: "insights", Name: "starling_find_unusual", Title: "Starling unusual payments", Idempotent: true, Gate: Read,
-		Description: "Payments in a period that look wrong: much larger than usual for the merchant or category, a first sizeable payment to a new merchant, a possible duplicate charge, a foreign currency fee or a recurring price rise. Each payment is judged only against earlier ones (the year before the period). Most serious first, capped by limit (default 10), with how many more there were."},
+		Description: "Use for questions like \"anything odd on my account?\" or \"have I been charged twice?\". Payments in a period that look wrong: much larger than usual for the merchant or category, a first sizeable payment to a new merchant, a possible duplicate charge, a foreign currency fee or a recurring price rise. Each payment is judged only against earlier ones (the year before the period). Most serious first, capped by limit (default 10), with how many more there were."},
 		c.findUnusual)
 }

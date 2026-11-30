@@ -479,12 +479,13 @@ func (c *Client) ScheduledPayments(ctx context.Context, payeeUID, accountUID str
 	}
 	var w struct {
 		Scheduled []struct {
-			PayeeUID   string          `json:"payeeUid"`
-			Recipient  string          `json:"recipientName"`
-			Reference  string          `json:"reference"`
-			Amount     Money           `json:"nextPaymentAmount"`
-			NextDate   wireDate        `json:"nextDate"`
-			Recurrence *map[string]any `json:"recurrenceRule"`
+			PayeeUID    string          `json:"payeeUid"`
+			CategoryUID string          `json:"categoryUid"`
+			Recipient   string          `json:"recipientName"`
+			Reference   string          `json:"reference"`
+			Amount      Money           `json:"nextPaymentAmount"`
+			NextDate    wireDate        `json:"nextDate"`
+			Recurrence  *map[string]any `json:"recurrenceRule"`
 		} `json:"scheduledPayments"`
 	}
 	if err := c.Get(ctx, apiPrefix+"/payees/"+payeeUID+"/account/"+accountUID+"/scheduled-payments", nil, &w); err != nil {
@@ -492,7 +493,7 @@ func (c *Client) ScheduledPayments(ctx context.Context, payeeUID, accountUID str
 	}
 	out := make([]ScheduledPayment, 0, len(w.Scheduled))
 	for _, s := range w.Scheduled {
-		out = append(out, ScheduledPayment{PayeeUID: s.PayeeUID, PayeeName: s.Recipient, Reference: s.Reference,
+		out = append(out, ScheduledPayment{PayeeUID: s.PayeeUID, CategoryUID: s.CategoryUID, PayeeName: s.Recipient, Reference: s.Reference,
 			Amount: s.Amount, NextDate: s.NextDate.time(), Recurring: s.Recurrence != nil})
 	}
 	return out, nil

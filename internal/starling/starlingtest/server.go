@@ -199,7 +199,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	case len(seg) == 5 && seg[0] == "payees" && seg[2] == "account" && seg[4] == "scheduled-payments":
 		var ps []map[string]any
 		for _, sp := range f.Scheduled[seg[1]] {
-			e := map[string]any{"payeeUid": sp.PayeeUID, "recipientName": sp.PayeeName, "reference": sp.Reference,
+			e := map[string]any{"payeeUid": sp.PayeeUID, "categoryUid": sp.CategoryUID, "recipientName": sp.PayeeName, "reference": sp.Reference,
 				"nextPaymentAmount": sp.Amount, "nextDate": day(sp.NextDate)}
 			if sp.Recurring {
 				e["recurrenceRule"] = map[string]any{"frequency": "MONTHLY", "interval": 1}

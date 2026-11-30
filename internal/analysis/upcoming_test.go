@@ -274,3 +274,30 @@ func TestUpcomingMonthEndClipped(t *testing.T) {
 		t.Fatalf("15th payment: items = %+v", res.Items)
 	}
 }
+
+func TestNextPayday(t *testing.T) {
+	from := ukd(2026, 12, 1)
+	inc := []IncomeStream{
+		{Source: "Retainer", Typical: gbp(900000), NextExpected: ukd(2026, 12, 5), Kind: "other", Confidence: "high"},
+		{Source: "Salary late", Typical: gbp(300000), NextExpected: ukd(2026, 12, 28), Kind: "salary", Confidence: "high"},
+		{Source: "Salary early", Typical: gbp(250000), NextExpected: ukd(2026, 12, 24), Kind: "salary", Confidence: "medium"},
+		{Source: "Guess", Typical: gbp(100), NextExpected: ukd(2026, 12, 2), Kind: "owner-pay", Confidence: "low"},
+		{Source: "Past", Typical: gbp(100), NextExpected: ukd(2026, 11, 20), Kind: "salary", Confidence: "high"},
+	}
+	if p := NextPayday(inc, from); p == nil || p.Source != "Salary early" {
+		t.Errorf("preferring pay kinds: %+v", p)
+	}
+	if p := NextPayday(inc[:1], from); p == nil || p.Source != "Retainer" {
+		t.Errorf("fallback to other kinds: %+v", p)
+	}
+	tie := []IncomeStream{
+		{Source: "Small", Typical: gbp(100), NextExpected: ukd(2026, 12, 24), Kind: "salary"},
+		{Source: "Big", Typical: gbp(500), NextExpected: ukd(2026, 12, 24), Kind: "owner-pay"},
+	}
+	if p := NextPayday(tie, from); p == nil || p.Source != "Big" {
+		t.Errorf("tie: %+v", p)
+	}
+	if p := NextPayday(inc[3:], from); p != nil {
+		t.Errorf("low confidence and past streams must be ignored: %+v", p)
+	}
+}

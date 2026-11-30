@@ -85,6 +85,7 @@ type PayeeAccount struct{ UID, Description, SortCode, AccountNumber string }
 // ScheduledPayment is an upcoming or recurring payment to a payee.
 type ScheduledPayment struct {
 	PayeeUID, PayeeName, Reference string
+	CategoryUID                    string // the category (of the account or a space) it is paid from
 	Amount                         Money
 	NextDate                       time.Time
 	Recurring                      bool

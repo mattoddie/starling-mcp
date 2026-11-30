@@ -193,17 +193,7 @@ func UpcomingPayments(known KnownPayments, recurring []Recurring, income []Incom
 	sort.Slice(res.Excluded, func(i, j int) bool { return res.Excluded[i].Currency < res.Excluded[j].Currency })
 	res.BalanceAfter = starling.Money{Currency: balance.Currency, MinorUnits: balance.MinorUnits - res.Total.MinorUnits}
 
-	for i := range income {
-		s := income[i]
-		if s.NextExpected.IsZero() || ukDay(s.NextExpected).Before(fromD) || s.Typical.MinorUnits <= 0 {
-			continue
-		}
-		if res.NextIncome == nil || s.NextExpected.Before(res.NextIncome.NextExpected) ||
-			(s.NextExpected.Equal(res.NextIncome.NextExpected) && s.Typical.MinorUnits > res.NextIncome.Typical.MinorUnits) {
-			c := s
-			res.NextIncome = &c
-		}
-	}
+	res.NextIncome = NextPayday(income, fromD)
 	return res
 }
 
@@ -505,3 +495,33 @@ func sameSlot(a, b time.Time, days int) bool {
 }
 
 func isLastDay(t time.Time) bool { return t.AddDate(0, 0, 1).Day() == 1 }
+
+// NextPayday picks the income stream that says when the next payday is: the
+// earliest expected on or after from (a UK day) among streams with a positive
+// amount and a confidence above low, preferring owner pay and salary over
+// other kinds when there are any, and the larger typical amount on a tie. It
+// returns nil when no stream qualifies.
+func NextPayday(income []IncomeStream, from time.Time) *IncomeStream {
+	fromD := ukDay(from)
+	var pick func(pay bool) *IncomeStream
+	pick = func(pay bool) *IncomeStream {
+		var best *IncomeStream
+		for i := range income {
+			s := income[i]
+			isPay := s.Kind == "owner-pay" || s.Kind == "salary"
+			if s.NextExpected.IsZero() || ukDay(s.NextExpected).Before(fromD) || s.Typical.MinorUnits <= 0 || s.Confidence == "low" || (pay && !isPay) {
+				continue
+			}
+			if best == nil || s.NextExpected.Before(best.NextExpected) ||
+				(s.NextExpected.Equal(best.NextExpected) && s.Typical.MinorUnits > best.Typical.MinorUnits) {
+				c := s
+				best = &c
+			}
+		}
+		return best
+	}
+	if b := pick(true); b != nil {
+		return b
+	}
+	return pick(false)
+}

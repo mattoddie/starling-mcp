@@ -153,7 +153,7 @@ What the feed shows over time: spending summaries, recurring payments, income, u
 
 🟢 read
 
-The end-of-day cleared balance over a period, rebuilt from today's balance and the settled transactions: lowest, highest and average balance, the day of the month it is usually lowest, and evenly spaced daily points. One entry per account.
+Use for questions like "how low did my balance get?" or "what's my usual balance?". The end-of-day cleared balance over a period, rebuilt from today's balance and the settled transactions: lowest, highest and average balance, the day of the month it is usually lowest, and evenly spaced daily points. One entry per account.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -165,7 +165,7 @@ The end-of-day cleared balance over a period, rebuilt from today's balance and t
 
 🟢 read
 
-Finds subscriptions, bills, standing orders and other regular payments from the transaction history: how often, how much, when next, the yearly cost, and any price rises (prices in the currency they are set in). Each stream has a status (active, new or stopped) and a confidence. A stream needs at least 3 payments (2 for quarterly or annual).
+Use for questions like "what subscriptions am I paying?" or "has anything gone up in price?". Finds subscriptions, bills, standing orders and other regular payments from the transaction history: how often, how much, when next, the yearly cost, and any price rises (prices in the currency they are set in). Each stream has a status (active, new or stopped) and a confidence. A stream needs at least 3 payments (2 for quarterly or annual).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -179,7 +179,7 @@ Finds subscriptions, bills, standing orders and other regular payments from the 
 
 🟢 read
 
-Payments in a period that look wrong: much larger than usual for the merchant or category, a first sizeable payment to a new merchant, a possible duplicate charge, a foreign currency fee or a recurring price rise. Each payment is judged only against earlier ones (the year before the period). Most serious first, capped by limit (default 10), with how many more there were.
+Use for questions like "anything odd on my account?" or "have I been charged twice?". Payments in a period that look wrong: much larger than usual for the merchant or category, a first sizeable payment to a new merchant, a possible duplicate charge, a foreign currency fee or a recurring price rise. Each payment is judged only against earlier ones (the year before the period). Most serious first, capped by limit (default 10), with how many more there were.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -192,7 +192,7 @@ Payments in a period that look wrong: much larger than usual for the merchant or
 
 🟢 read
 
-Regular sources of money in: salary, owner pay from your own company, retainers and regular transfers, with how often, how much, the payday rule (such as 25th, or the working day before) and when the next payment is expected.
+Use for questions like "when do I get paid?" or "what regular income do I have?". Regular sources of money in: salary, owner pay from your own company, retainers and regular transfers, with how often, how much, the payday rule (such as 25th, or the working day before) and when the next payment is expected.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -204,7 +204,7 @@ Regular sources of money in: salary, owner pay from your own company, retainers 
 
 🟢 read
 
-What a company owner was paid (salary, dividends and drawings) by month and by UK tax year, for reconciling a director's pay. From a business holder it is money out to the owner; from a personal holder, money in from the company. A payment with no label takes the kind of its recurring stream (counted in kindInferred), otherwise it is unlabelled. Money moving back to the company is reported as returned. Own accounts not yet recognised are listed in suspected_own_accounts.
+Use for questions like "what salary and dividends have I taken this tax year?". What a company owner was paid (salary, dividends and drawings) by month and by UK tax year, for reconciling a director's pay. From a business holder it is money out to the owner; from a personal holder, money in from the company. A payment with no label takes the kind of its recurring stream (counted in kindInferred), otherwise it is unlabelled. Money moving back to the company is reported as returned. Own accounts not yet recognised are listed in suspected_own_accounts.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -216,7 +216,7 @@ What a company owner was paid (salary, dividends and drawings) by month and by U
 
 🟢 read
 
-Where the money went (or came from) in a period, grouped by category, merchant, month, week, weekday, country or space, optionally compared with the previous period or the same period last year. Totals are per currency, never mixed. Spending is net of refunds; internal moves between your own accounts and spaces and owner pay (salary, dividends, drawings) are left out of the totals and reported in `excluded` with what they came to. Pending payments are counted and flagged.
+Use for questions like "where did my money go last month?" or "how does this month compare with last?". Where the money went (or came from) in a period, grouped by category, merchant, month, week, weekday, country or space, optionally compared with the previous period or the same period last year. Totals are per currency, never mixed. Spending is net of refunds; internal moves between your own accounts and spaces and owner pay (salary, dividends, drawings) are left out of the totals and reported in `excluded` with what they came to. Pending payments are counted and flagged.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -233,7 +233,7 @@ Where the money went (or came from) in a period, grouped by category, merchant, 
 
 🟢 read
 
-What is due to go out from today until your next payday (default), a date or N days: standing orders, scheduled payments and direct debits as Starling knows them, plus detected recurring payments as estimates, with the balance now and after. Pending card payments are not included, so the balance after is optimistic by whatever is still pending. Payments in another currency are listed but not added to the total.
+Use for questions like "what's coming out before payday?" or "will I have enough this month?". It forecasts the main balance only: spending spaces' own bills are not included. What is due to go out from today until your next payday (default), a date or N days: standing orders, scheduled payments and direct debits as Starling knows them, plus detected recurring payments as estimates, with the balance now and after. Pending card payments are not included, so the balance after is optimistic by whatever is still pending. Payments in another currency are listed but not added to the total.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|

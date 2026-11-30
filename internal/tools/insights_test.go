@@ -9,6 +9,7 @@ import (
 
 	"github.com/mattoddie/starling-mcp/internal/analysis"
 	"github.com/mattoddie/starling-mcp/internal/config"
+	"github.com/mattoddie/starling-mcp/internal/ledger"
 	"github.com/mattoddie/starling-mcp/internal/starling"
 	"github.com/mattoddie/starling-mcp/internal/starling/starlingtest"
 	"github.com/mattoddie/starling-mcp/internal/synth"
@@ -207,7 +208,7 @@ func TestUpcomingPayments(t *testing.T) {
 			Accounts: []starling.PayeeAccount{{UID: "pa-1", Description: "Main"}}}}
 		f.StandingOrders = map[string][]starling.StandingOrder{a.UID + "/" + cat: {{UID: "so-1", PayeeUID: "payee-1", Reference: "Rent", CategoryUID: cat,
 			Amount: starling.Money{Currency: "GBP", MinorUnits: 80000}, Frequency: "MONTHLY", NextDate: time.Now().AddDate(0, 0, 3)}}}
-		f.Scheduled = map[string][]starling.ScheduledPayment{"payee-1": {{PayeeUID: "payee-1", PayeeName: "Orchard Lettings", Reference: "Deposit",
+		f.Scheduled = map[string][]starling.ScheduledPayment{"payee-1": {{PayeeUID: "payee-1", PayeeName: "Orchard Lettings", Reference: "Deposit", CategoryUID: cat,
 			Amount: starling.Money{Currency: "GBP", MinorUnits: 5000}, NextDate: time.Now().AddDate(0, 0, 5)}}}
 	})
 	var out struct {
@@ -264,20 +265,241 @@ func TestUntilDate(t *testing.T) {
 }
 
 func TestSuspectedOwnAccountsAndWarnings(t *testing.T) {
-	h := insightHolders(t, synth.Personal, "INDIVIDUAL", nil)
+	h := insightHolders(t, synth.Personal, "INDIVIDUAL", func(g *synth.Generated, f *starlingtest.Fixture) {
+		a := g.Accounts[0]
+		key := a.UID + "/" + a.DefaultCategory
+		for i := 0; i < 3; i++ {
+			at := time.Date(2026, 6, 3+i*7, 10, 0, 0, 0, time.UTC)
+			f.Feed[key] = append(f.Feed[key], starling.FeedItem{UID: "sus-" + string(rune('a'+i)), CategoryUID: a.DefaultCategory,
+				Amount: starling.Money{Currency: "GBP", MinorUnits: 15000}, Direction: "OUT", Status: "SETTLED", Source: "FASTER_PAYMENTS_OUT",
+				CounterPartyName: "SMITH J", CounterPartySortCode: "404040", CounterPartyAccountNumber: "11112222", Reference: "ISA", TransactionTime: at, SettlementTime: at})
+		}
+	})
+	var out struct {
+		Holder                   string
+		Warnings                 []string
+		SuspectedOwnAccounts     []struct{ Counterparty, Total string } `json:"suspected_own_accounts"`
+		SuspectedOwnAccountsHint string                                 `json:"suspected_own_accounts_hint"`
+	}
+	text := callJSON(t, h, "starling_spending_summary", map[string]any{"period": "2026-06"}, &out)
+	if out.Holder != "default" || len(out.SuspectedOwnAccounts) != 1 || out.SuspectedOwnAccounts[0].Counterparty != "SMITH J" ||
+		out.SuspectedOwnAccounts[0].Total != "£450.00" || out.SuspectedOwnAccountsHint != "add it to STARLING_OWN_ACCOUNTS or STARLING_COMPANY_ACCOUNTS" {
+		t.Errorf("%+v", out)
+	}
+	if strings.Contains(text, `"warnings"`) {
+		t.Error("warnings should be omitted when empty")
+	}
+}
+
+func TestIncomeOwnerPayBalanceUnusualMatchAnalysis(t *testing.T) {
+	h, _ := testHolders(t, false)
+	ctx := context.Background()
 	hold, _ := h.Get("")
-	txns, _, err := hold.Txns(context.Background(), "", synthFrom, synthTo)
+	now := time.Now()
+	today := ukToday(now)
+
+	// Income.
+	txns, _, err := hold.Txns(ctx, "", today.AddDate(0, 0, -548), today.AddDate(0, 0, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = txns
-	var out map[string]any
-	callJSON(t, h, "starling_spending_summary", map[string]any{"period": "2026"}, &out)
-	if out["holder"] != "default" {
-		t.Errorf("%v", out)
+	wantInc := analysis.FindIncome(txns, now)
+	var inc struct {
+		Streams    []struct{ Source, Typical, Kind string }
+		NextPayday string
 	}
-	if _, ok := out["warnings"]; ok {
-		t.Errorf("warnings should be omitted when empty: %v", out["warnings"])
+	callJSON(t, h, "starling_income", nil, &inc)
+	if len(inc.Streams) != len(wantInc) || len(wantInc) == 0 {
+		t.Fatalf("income %d vs %d", len(inc.Streams), len(wantInc))
+	}
+	for i, w := range wantInc {
+		if inc.Streams[i].Source != w.Source || inc.Streams[i].Typical != money(w.Typical) || inc.Streams[i].Kind != w.Kind {
+			t.Errorf("income %d: %+v vs %+v", i, inc.Streams[i], w)
+		}
+	}
+	if np := analysis.NextPayday(wantInc, today); np == nil || inc.NextPayday != ukDate(np.NextExpected) {
+		t.Errorf("next payday %q vs %+v", inc.NextPayday, np)
+	}
+
+	// Owner pay, for both sides.
+	for holder, side := range map[string]string{"default": "personal", "ltd": "business"} {
+		x, _ := h.Get(holder)
+		p, _ := analysis.ParsePeriod("2026-01-01..2026-06-30", now, config.MonthDay{})
+		all, _, err := x.Txns(ctx, "", p.From.AddDate(0, -12, 0), p.To)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, name, _ := x.Details(ctx)
+		want := analysis.SummariseOwnerPay(all, p, side, name)
+		var out struct {
+			Side      string
+			ByTaxYear []struct {
+				Label, Total string
+				Payments     int
+			}
+			ByMonth []struct{ Label, Total string }
+		}
+		callJSON(t, h, "starling_owner_pay", map[string]any{"holder": holder, "period": "2026-01-01..2026-06-30"}, &out)
+		if out.Side != side || len(out.ByTaxYear) != len(want.ByTaxYear) || len(out.ByMonth) != len(want.ByMonth) || len(want.ByTaxYear) == 0 {
+			t.Fatalf("%s: %+v vs %+v", holder, out, want)
+		}
+		for i, w := range want.ByTaxYear {
+			if out.ByTaxYear[i].Label != w.Label || out.ByTaxYear[i].Total != money(w.Total) || out.ByTaxYear[i].Payments != w.Count {
+				t.Errorf("%s tax year %d: %+v vs %+v", holder, i, out.ByTaxYear[i], w)
+			}
+		}
+	}
+
+	// Balance history: min, max and days.
+	p, _ := analysis.ParsePeriod("last-90-days", now, config.MonthDay{})
+	settled, _, err := hold.Txns(ctx, "", p.From.AddDate(0, 0, -7), today.AddDate(0, 0, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleared := starling.Money{Currency: "GBP", MinorUnits: 123456}
+	wantBal := analysis.ReconstructBalance(cleared, settled, p.From, today)
+	var bal struct {
+		Accounts []struct {
+			Days            int
+			Lowest, Highest struct{ Date, Balance string }
+			Average         string
+		}
+	}
+	callJSON(t, h, "starling_balance_history", nil, &bal)
+	b := bal.Accounts[0]
+	if b.Days != len(wantBal.Days) || b.Lowest.Balance != money(wantBal.Min.Balance) || b.Lowest.Date != ukDate(wantBal.Min.Date) ||
+		b.Highest.Balance != money(wantBal.Max.Balance) || b.Average != money(wantBal.Average) {
+		t.Errorf("balance %+v vs min %+v max %+v", b, wantBal.Min, wantBal.Max)
+	}
+
+	// Unusual: the top findings, in order.
+	up, _ := analysis.ParsePeriod("2026-06", now, config.MonthDay{})
+	all, _, err := hold.Txns(ctx, "", up.From.AddDate(0, 0, -365), up.To)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hist, cur []ledger.Txn
+	for _, x := range all {
+		if localOf(x).Before(up.From) {
+			hist = append(hist, x)
+		} else {
+			cur = append(cur, x)
+		}
+	}
+	want := analysis.FindUnusual(cur, hist, up, analysis.FindRecurring(all, now, "out"))
+	var un struct{ Findings []struct{ UID string } }
+	callJSON(t, h, "starling_find_unusual", map[string]any{"period": "2026-06", "limit": 5}, &un)
+	if len(want) < 5 || len(un.Findings) != 5 {
+		t.Fatalf("%d findings, want %d", len(un.Findings), len(want))
+	}
+	for i := range un.Findings {
+		if un.Findings[i].UID != want[i].Txn.UID {
+			t.Errorf("finding %d: %s vs %s", i, un.Findings[i].UID, want[i].Txn.UID)
+		}
+	}
+}
+
+func TestUpcomingForecastsMainBalanceOnly(t *testing.T) {
+	var billsCat string
+	h := insightHolders(t, synth.Personal, "INDIVIDUAL", func(g *synth.Generated, f *starlingtest.Fixture) {
+		a := g.Accounts[0]
+		for _, sp := range g.Spaces {
+			if sp.Kind == "spending" {
+				billsCat = sp.Category
+			}
+		}
+		key := a.UID + "/" + billsCat
+		for i := 0; i < 6; i++ {
+			at := time.Now().AddDate(0, -i, -2).UTC()
+			f.Feed[key] = append(f.Feed[key], starling.FeedItem{UID: "space-dd-" + string(rune('a'+i)), CategoryUID: billsCat,
+				Amount: starling.Money{Currency: "GBP", MinorUnits: 4000}, Direction: "OUT", Status: "SETTLED", Source: "DIRECT_DEBIT",
+				CounterPartyName: "Spaceco Utilities", Reference: "SP-1", SpendingCategory: "UTILITIES", TransactionTime: at, SettlementTime: at})
+		}
+		f.Mandates = []starling.Mandate{{UID: "m-space", Originator: "Spaceco Utilities", Status: "LIVE", AccountUID: a.UID, CategoryUID: billsCat,
+			LastPayment: &starling.MandatePayment{Date: time.Now().AddDate(0, 0, -20), Amount: starling.Money{Currency: "GBP", MinorUnits: 4000}}}}
+		f.Payees = []starling.Payee{{UID: "payee-9", Name: "Spaceco Lettings", Accounts: []starling.PayeeAccount{{UID: "pa-9"}}}}
+		f.Scheduled = map[string][]starling.ScheduledPayment{"payee-9": {{PayeeUID: "payee-9", PayeeName: "Spaceco Lettings", CategoryUID: billsCat,
+			Amount: starling.Money{Currency: "GBP", MinorUnits: 7700}, NextDate: time.Now().AddDate(0, 0, 4)}}}
+	})
+	// Without the filter the space's payments would be a detected stream.
+	hold, _ := h.Get("")
+	today := ukToday(time.Now())
+	txns, _, _ := hold.Txns(context.Background(), "", today.AddDate(0, 0, -548), today.AddDate(0, 0, 1))
+	found := false
+	for _, r := range analysis.FindRecurring(txns, time.Now(), "out") {
+		found = found || r.Counterparty == "Spaceco Utilities"
+	}
+	if !found {
+		t.Fatal("test data: the space's direct debit is not a recurring stream")
+	}
+	var out struct {
+		Accounts []struct {
+			Payments []struct{ Counterparty, Amount string }
+		}
+		Note string
+	}
+	text := callJSON(t, h, "starling_upcoming_payments", map[string]any{"until": "45-days"}, &out)
+	if strings.Contains(text, "Spaceco") || len(out.Accounts[0].Payments) == 0 {
+		t.Errorf("space bills forecast against the main balance: %s", text)
+	}
+	if !strings.Contains(out.Note, "spending spaces' own bills are not included") {
+		t.Errorf("note %q", out.Note)
+	}
+}
+
+func TestMultiCurrencyHolder(t *testing.T) {
+	var eurCat string
+	h := insightHolders(t, synth.Personal, "INDIVIDUAL", func(g *synth.Generated, f *starlingtest.Fixture) {
+		gbp := g.Accounts[0]
+		eurCat = "eur-category-uid"
+		eur := starling.Account{UID: "eur-account-uid", Name: "Euro account", Type: "ADDITIONAL", Currency: "EUR", DefaultCategory: eurCat}
+		f.Accounts = append(f.Accounts, eur)
+		m := starling.Money{Currency: "EUR", MinorUnits: 50000}
+		f.Balances[eur.UID] = starling.Balance{Cleared: m, Effective: m, TotalCleared: m, TotalEffective: m, PendingTransactions: starling.Money{Currency: "EUR"}}
+		f.Identifiers[eur.UID] = starling.Identifiers{AccountNumber: "99999999", SortCode: "010203"}
+		f.Spaces[eur.UID] = nil
+		f.Payees = []starling.Payee{{UID: "payee-eu", Name: "Berlin Landlord", Accounts: []starling.PayeeAccount{{UID: "pa-eu"}}}}
+		f.Scheduled = map[string][]starling.ScheduledPayment{"payee-eu": {
+			{PayeeUID: "payee-eu", PayeeName: "Berlin Landlord", CategoryUID: gbp.DefaultCategory, Amount: starling.Money{Currency: "EUR", MinorUnits: 3000}, NextDate: time.Now().AddDate(0, 0, 3)},
+			{PayeeUID: "payee-eu", PayeeName: "Berlin Landlord", Reference: "eur", CategoryUID: eurCat, Amount: starling.Money{Currency: "EUR", MinorUnits: 9000}, NextDate: time.Now().AddDate(0, 0, 5)},
+		}}
+	})
+	var up struct {
+		Accounts []struct {
+			Account, BalanceNow, TotalOut, From, To string
+			Payments                                []struct{ Counterparty, Amount string }
+			Excluded                                []struct{ Total string }
+		}
+	}
+	callJSON(t, h, "starling_upcoming_payments", map[string]any{"until": "30-days"}, &up)
+	if len(up.Accounts) != 2 {
+		t.Fatalf("%+v", up)
+	}
+	var gbp, eur = up.Accounts[0], up.Accounts[1]
+	if gbp.BalanceNow != "£1,234.56" || len(gbp.Excluded) != 1 || gbp.Excluded[0].Total != "€30.00" {
+		t.Errorf("gbp view %+v", gbp)
+	}
+	if strings.Contains(gbp.TotalOut, "€") || eur.BalanceNow != "€500.00" || eur.TotalOut != "€90.00" || len(eur.Payments) != 1 || eur.Payments[0].Amount != "€90.00" {
+		t.Errorf("eur view %+v", eur)
+	}
+	if gbp.To != eur.To || gbp.From != eur.From {
+		t.Errorf("windows differ: %s-%s and %s-%s", gbp.From, gbp.To, eur.From, eur.To)
+	}
+	// Naming the euro account alone attaches only its own payment.
+	callJSON(t, h, "starling_upcoming_payments", map[string]any{"account": "Euro account", "until": "30-days"}, &up)
+	if len(up.Accounts) != 1 || up.Accounts[0].TotalOut != "€90.00" {
+		t.Errorf("%+v", up)
+	}
+	var bal struct {
+		Accounts []struct {
+			Account, ClearedBalanceNow, Average string
+			Lowest                              struct{ Balance string }
+		}
+	}
+	callJSON(t, h, "starling_balance_history", map[string]any{"period": "last-30-days"}, &bal)
+	if len(bal.Accounts) != 2 || bal.Accounts[1].ClearedBalanceNow != "€500.00" || bal.Accounts[1].Average != "€500.00" || bal.Accounts[1].Lowest.Balance != "€500.00" ||
+		!strings.HasPrefix(bal.Accounts[0].ClearedBalanceNow, "£") {
+		t.Errorf("%+v", bal)
 	}
 }
 
