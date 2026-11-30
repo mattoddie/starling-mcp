@@ -17,7 +17,7 @@ npm run build     # static site in dist/
 | `src/lib/tools.ts` | Reads tool and toolset counts (read and write) and prompt names from `../docs/tools.md` at build time |
 | `scripts/sync-docs.mjs` | Copies `../docs/*.md`, `CONTRIBUTING.md`, `CHANGELOG.md` and `SECURITY.md` into Starlight, runs before every `dev` and `build` |
 | `astro.config.mjs` | Starlight config: sidebar, logo, social links |
-| `src/styles/docs.css` | Brand colours for the docs theme |
+| `src/styles/docs.css` | The docs theme: the landing page's paper, ink and green, with an "after hours" dark mode |
 | `src/pages/llms.txt.ts`, `src/pages/llms-full.txt.ts` | [`/llms.txt`](https://llmstxt.org) and `/llms-full.txt` for AI assistants, built from the same docs (shared code in `src/lib/llms.ts`). Add new docs pages to `ORDER` there, matching the sidebar |
 | `public/og.png` | Social preview image, rendered from `scripts/og.html` |
 
@@ -25,10 +25,10 @@ npm run build     # static site in dist/
 
 If a page that the sidebar expects is missing, `sync-docs` prints a warning and the page drops out of the sidebar, so the build still succeeds.
 
-To change the social preview, edit `scripts/og.html`, screenshot it at 1200×630, and save the result as `public/og.png`. For example, with headless Chromium:
+To change the social preview, edit `scripts/og.html`, screenshot it at 1200×630 (it loads Google Fonts and draws its rosette with a script, so give it a moment), and save the result as `public/og.png`. For example, with headless Chromium:
 
 ```sh
-chromium --headless --disable-gpu --hide-scrollbars --window-size=1200,630 \
+chromium --headless --disable-gpu --hide-scrollbars --window-size=1200,630 --virtual-time-budget=5000 \
   --screenshot="$PWD/public/og.png" "file://$PWD/scripts/og.html"
 ```
 
