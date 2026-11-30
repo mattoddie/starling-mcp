@@ -147,7 +147,7 @@ func TestTruthInvariants(t *testing.T) {
 		for _, it := range items {
 			must := false
 			switch it.Status {
-			case "UPCOMING", "UPCOMING_CANCELLED", "REVERSED", "RETRYING", "ACCOUNT_CHECK", "DECLINED", "REFUNDED":
+			case "UPCOMING", "UPCOMING_CANCELLED", "REVERSED", "RETRYING", "ACCOUNT_CHECK", "DECLINED":
 				must = true
 			}
 			if it.Source == "FASTER_PAYMENTS_REVERSAL" {

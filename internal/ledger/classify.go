@@ -20,7 +20,7 @@ var london = func() *time.Location {
 // ignoredStatuses never count towards any total.
 var ignoredStatuses = map[string]bool{
 	"UPCOMING": true, "UPCOMING_CANCELLED": true, "DECLINED": true, "REVERSED": true,
-	"ACCOUNT_CHECK": true, "RETRYING": true, "REFUNDED": true,
+	"ACCOUNT_CHECK": true, "RETRYING": true,
 }
 
 var ownerPayCategories = map[string]string{
@@ -60,31 +60,49 @@ func digits(s string) string {
 	}, s)
 }
 
-// matches reports whether the item's counterparty is one of the accounts.
-func matches(it starling.FeedItem, ms []config.AccountMatch) bool {
+// matches reports whether the item's counterparty is one of the accounts and
+// how: "account" for a sort code and account number match, "name" for a
+// name-only match. Name-only entries never match merchants (card payees).
+func matches(it starling.FeedItem, ms []config.AccountMatch) (bool, string) {
 	name := normName(it.CounterPartyName)
 	sc, an := digits(it.CounterPartySortCode), digits(it.CounterPartyAccountNumber)
 	for _, m := range ms {
 		if m.SortCode != "" || m.AccountNumber != "" {
 			if sc != "" && an != "" && sc == digits(m.SortCode) && an == digits(m.AccountNumber) {
-				return true
+				return true, "account"
 			}
 			continue
 		}
+		if it.CounterPartyType == "MERCHANT" {
+			continue
+		}
 		if n := normName(m.Name); n != "" && n == name {
-			return true
+			return true, "name"
 		}
 	}
-	return false
+	return false, ""
 }
 
-func matchesHolder(it starling.FeedItem, ms []OtherHolder, pred func(OtherHolder) bool) bool {
-	for _, h := range ms {
-		if pred(h) && (matches(it, h.Matches) || (h.Name != "" && normName(h.Name) == normName(it.CounterPartyName))) {
-			return true
+func matchesHolder(it starling.FeedItem, hs []OtherHolder, pred func(OtherHolder) bool) (bool, string) {
+	for _, h := range hs {
+		if !pred(h) {
+			continue
+		}
+		if ok, how := matches(it, h.Matches); ok {
+			return true, how
+		}
+		if h.Name != "" && it.CounterPartyType != "MERCHANT" && normName(h.Name) == normName(it.CounterPartyName) {
+			return true, "name"
 		}
 	}
-	return false
+	return false, ""
+}
+
+func byName(how string) string {
+	if how == "name" {
+		return " (matched by name only)"
+	}
+	return ""
 }
 
 func ownerPayKind(it starling.FeedItem) string {
@@ -101,24 +119,16 @@ func ownerPayKind(it starling.FeedItem) string {
 	return "drawings"
 }
 
-func isRoundUp(it starling.FeedItem) bool {
-	return strings.Contains(it.Source, "ROUND_UP") || strings.Contains(it.SourceSubType, "ROUND_UP")
-}
+// Account is the Starling account a fetched feed belongs to.
+type Account struct{ UID, Name string }
 
-// Classify classifies each item. accounts maps an account UID (or its default
-// category UID) to the account's name; it labels the items of that category.
-// With a single account, every item (spaces included) is labelled with it.
-func Classify(items []starling.FeedItem, accounts map[string]string, r Rules) []Txn {
+// Classify classifies the items of one feed (an account's main feed or one of
+// its spaces' feeds) that belong to acct. Round-ups need no special case: they
+// are INTERNAL_TRANSFER items to a CATEGORY.
+func Classify(items []starling.FeedItem, acct Account, r Rules) []Txn {
 	out := make([]Txn, 0, len(items))
 	for _, it := range items {
-		t := Txn{FeedItem: it, Pending: it.Status == "PENDING", Local: it.TransactionTime.In(london), Space: r.Spaces[it.CategoryUID]}
-		if name, ok := accounts[it.CategoryUID]; ok {
-			t.Account, t.AccountName = it.CategoryUID, name
-		} else if len(accounts) == 1 {
-			for uid, name := range accounts {
-				t.Account, t.AccountName = uid, name
-			}
-		}
+		t := Txn{FeedItem: it, Account: acct.UID, AccountName: acct.Name, Pending: it.Status == "PENDING", Local: it.TransactionTime.In(london), Space: r.Spaces[it.CategoryUID]}
 		t.Class, t.Reason, t.OwnerPayKind = classify(it, r)
 		out = append(out, t)
 	}
@@ -126,7 +136,8 @@ func Classify(items []starling.FeedItem, accounts map[string]string, r Rules) []
 }
 
 func classify(it starling.FeedItem, r Rules) (Class, string, string) {
-	// 1. Status and reversals.
+	// 1. Status and reversals. A REFUNDED purchase was real spending; its
+	// money-back item is the refund that nets against it.
 	if ignoredStatuses[it.Status] {
 		return Ignored, "status " + it.Status, ""
 	}
@@ -142,34 +153,29 @@ func classify(it starling.FeedItem, r Rules) (Class, string, string) {
 		return Internal, "transfer between your own categories", ""
 	case it.Source == "INTERNAL_TRANSFER":
 		return Internal, "internal transfer", ""
-	case isRoundUp(it):
-		return Internal, "round-up", ""
 	case it.CounterPartyUID != "" && r.OwnAccountUIDs[it.CounterPartyUID]:
 		return Internal, "transfer to your Starling account", ""
 	}
 	// 3. Owner pay.
 	holderBusiness := isBusiness(r.HolderType)
 	var why string
-	switch {
-	case matches(it, r.CompanyAccounts):
-		why = "listed in STARLING_COMPANY_ACCOUNTS"
-	case !holderBusiness && matchesHolder(it, r.OtherHolders, func(h OtherHolder) bool { return isBusiness(h.Type) }):
-		why = "company account of another holder"
-	case holderBusiness && matches(it, r.OwnAccounts):
-		why = "listed in STARLING_OWN_ACCOUNTS (owner)"
-	case holderBusiness && matchesHolder(it, r.OtherHolders, func(h OtherHolder) bool { return !isBusiness(h.Type) }):
-		why = "personal account of another holder"
-	default:
-		if _, ok := ownerPayCategories[it.SpendingCategory]; ok {
-			why = "spending category " + it.SpendingCategory
-		}
+	if ok, how := matches(it, r.CompanyAccounts); ok {
+		why = "listed in STARLING_COMPANY_ACCOUNTS" + byName(how)
+	} else if ok, how := matchesHolder(it, r.OtherHolders, func(h OtherHolder) bool { return isBusiness(h.Type) }); ok && !holderBusiness {
+		why = "company account of another holder" + byName(how)
+	} else if ok, how := matches(it, r.OwnAccounts); ok && holderBusiness {
+		why = "listed in STARLING_OWN_ACCOUNTS (owner)" + byName(how)
+	} else if ok, how := matchesHolder(it, r.OtherHolders, func(h OtherHolder) bool { return !isBusiness(h.Type) }); ok && holderBusiness {
+		why = "personal account of another holder" + byName(how)
+	} else if _, ok := ownerPayCategories[it.SpendingCategory]; ok {
+		why = "spending category " + it.SpendingCategory
 	}
 	if why != "" {
 		return OwnerPay, why, ownerPayKind(it)
 	}
 	// 4. Own accounts elsewhere.
-	if matches(it, r.OwnAccounts) {
-		return Internal, "listed in STARLING_OWN_ACCOUNTS", ""
+	if ok, how := matches(it, r.OwnAccounts); ok {
+		return Internal, "listed in STARLING_OWN_ACCOUNTS" + byName(how), ""
 	}
 	// 5. Refunds.
 	if it.Direction == "IN" {

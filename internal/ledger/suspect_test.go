@@ -12,14 +12,14 @@ func TestSuspectOwn(t *testing.T) {
 	g := synth.Generate(1, synth.Personal, time.Date(2024, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC))
 	r := rulesFor(g, "INDIVIDUAL")
 	r.OwnAccounts = nil // the user forgot to list the ISA
-	txns := Classify(g.Feed[g.Accounts[0].DefaultCategory], nil, r)
+	txns := Classify(g.Feed[g.Accounts[0].DefaultCategory], Account{}, r)
 	got := SuspectOwn(txns, g.HolderName)
 	if len(got) != 1 || got[0].Counterparty != "J SMITH" || got[0].Count < 12 || got[0].Example == "" || got[0].Total.Currency != "GBP" {
 		t.Fatalf("suspects: %+v", got)
 	}
 	// Once listed, it is no longer suspect; the company never is.
 	r = rulesFor(g, "INDIVIDUAL")
-	if s := SuspectOwn(Classify(g.Feed[g.Accounts[0].DefaultCategory], nil, r), g.HolderName); len(s) != 0 {
+	if s := SuspectOwn(Classify(g.Feed[g.Accounts[0].DefaultCategory], Account{}, r), g.HolderName); len(s) != 0 {
 		t.Fatalf("listed account still suspect: %+v", s)
 	}
 }

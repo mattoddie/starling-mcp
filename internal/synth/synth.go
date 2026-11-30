@@ -54,15 +54,16 @@ const (
 //     merchants hit only two or three times at roughly monthly spacing). They
 //     must not be reported as recurring; reporting one is a decoy false positive.
 //   - Ignored items (UPCOMING, UPCOMING_CANCELLED, REVERSED, RETRYING,
-//     ACCOUNT_CHECK, DECLINED, REFUNDED, and FASTER_PAYMENTS_REVERSAL money-back
-//     items) must contribute to no total, income, refund or recurring stream.
+//     ACCOUNT_CHECK, DECLINED, and FASTER_PAYMENTS_REVERSAL money-back items)
+//     must contribute to no total, income, refund or recurring stream.
 //   - Unusual lists only planted items: big one-offs (personal 500+, business
 //     above any VAT payment), the second item of each duplicate pair, and
 //     first-time merchants of 50.00 or more that appear exactly once. The
 //     long tail of one-off merchants is below 50.00 and is deliberately not
 //     listed; it is ordinary noise. UnusualKind says which kind each UID is.
 //   - Refunds are money-back IN items. A partial refund's purchase stays
-//     SETTLED; a full refund's purchase is REFUNDED and in Ignored.
+//     SETTLED; a full refund's purchase is REFUNDED. A REFUNDED purchase is not
+//     ignored: it was real spending and its money-back item nets against it.
 type Truth struct {
 	Recurring []TruthRecurring    // every recurring stream, in either direction
 	Income    []TruthIncome       // money coming in from a source (regular or not)
@@ -803,9 +804,7 @@ func (g *gen) events(bigs, firsts, dups, refunds []ev) {
 				buy.Status = "REFUNDED"
 			}
 		}
-		if got, ok := g.add(fmt.Sprintf("event:refunded:%d", i), buy); ok && got.Status == "REFUNDED" {
-			g.out.Truth.Ignored = append(g.out.Truth.Ignored, got.UID)
-		}
+		g.add(fmt.Sprintf("event:refunded:%d", i), buy)
 	}
 }
 

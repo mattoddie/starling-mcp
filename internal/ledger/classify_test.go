@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -36,11 +37,21 @@ func TestClassifyRules(t *testing.T) {
 		kind string
 	}{
 		{"upcoming", item("OUT", "MASTER_CARD", func(i *starling.FeedItem) { i.Status = "UPCOMING" }), personal, Ignored, ""},
-		{"refunded", item("OUT", "MASTER_CARD", func(i *starling.FeedItem) { i.Status = "REFUNDED" }), personal, Ignored, ""},
+		{"refunded original is spending", item("OUT", "MASTER_CARD", func(i *starling.FeedItem) { i.Status = "REFUNDED" }), personal, Spending, ""},
 		{"reversal source", item("IN", "FASTER_PAYMENTS_REVERSAL", nil), personal, Ignored, ""},
 		{"category", item("OUT", "FASTER_PAYMENTS_OUT", func(i *starling.FeedItem) { i.CounterPartyType = "CATEGORY"; i.CounterPartyUID = "sp" }), personal, Internal, ""},
 		{"internal source", item("OUT", "INTERNAL_TRANSFER", nil), personal, Internal, ""},
-		{"round-up", item("OUT", "MASTER_CARD", func(i *starling.FeedItem) { i.SourceSubType = "ROUND_UP" }), personal, Internal, ""},
+		{"round-up", item("OUT", "INTERNAL_TRANSFER", func(i *starling.FeedItem) {
+			i.CounterPartyType = "CATEGORY"
+			i.CounterPartyUID = "sp"
+			i.Reference = "Round-up"
+		}), personal, Internal, ""},
+		{"card item with roundUp is not internal", item("OUT", "MASTER_CARD", func(i *starling.FeedItem) { i.SourceSubType = "ROUND_UP" }), personal, Spending, ""},
+		{"name-only own account never matches a merchant", item("OUT", "MASTER_CARD", func(i *starling.FeedItem) { i.CounterPartyType = "MERCHANT"; i.CounterPartyName = "J SMITH" }), personal, Spending, ""},
+		{"name-only company never matches a merchant", item("IN", "FASTER_PAYMENTS_IN", func(i *starling.FeedItem) {
+			i.CounterPartyType = "MERCHANT"
+			i.CounterPartyName = "Smith Consulting Ltd"
+		}), personal, Refund, ""},
 		{"own account uid", item("OUT", "FASTER_PAYMENTS_OUT", func(i *starling.FeedItem) { i.CounterPartyUID = "own" }), personal, Internal, ""},
 		{"company by name", item("IN", "FASTER_PAYMENTS_IN", func(i *starling.FeedItem) { i.CounterPartyName = "Smith Consulting Ltd." }), personal, OwnerPay, "drawings"},
 		{"other holder business", item("IN", "FASTER_PAYMENTS_IN", func(i *starling.FeedItem) {
@@ -68,7 +79,7 @@ func TestClassifyRules(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := Classify([]starling.FeedItem{tc.it}, nil, tc.r)[0]
+			got := Classify([]starling.FeedItem{tc.it}, Account{}, tc.r)[0]
 			if got.Class != tc.want || got.OwnerPayKind != tc.kind {
 				t.Fatalf("class %q kind %q (%s), want %q %q", got.Class, got.OwnerPayKind, got.Reason, tc.want, tc.kind)
 			}
@@ -81,22 +92,40 @@ func TestClassifyRules(t *testing.T) {
 
 func TestClassifyFields(t *testing.T) {
 	r := Rules{Spaces: map[string]string{"sp": "Holiday"}}
-	items := []starling.FeedItem{item("OUT", "MASTER_CARD", nil), item("OUT", "MASTER_CARD", func(i *starling.FeedItem) { i.CategoryUID = "sp"; i.Status = "PENDING" })}
-	got := Classify(items, map[string]string{"main": "Personal"}, r)
-	if got[0].AccountName != "Personal" || got[0].Space != "" {
-		t.Errorf("main: %+v", got[0])
+	main := Classify([]starling.FeedItem{item("OUT", "MASTER_CARD", nil)}, Account{UID: "a1", Name: "Personal"}, r)[0]
+	if main.Account != "a1" || main.AccountName != "Personal" || main.Space != "" {
+		t.Errorf("main: %+v", main)
 	}
-	if got[1].Space != "Holiday" || !got[1].Pending {
-		t.Errorf("space: %+v", got[1])
+	// A space feed of a second account carries that account, not the first.
+	sp := Classify([]starling.FeedItem{item("IN", "INTERNAL_TRANSFER", func(i *starling.FeedItem) {
+		i.CategoryUID = "sp"
+		i.Status = "PENDING"
+		i.CounterPartyType = "CATEGORY"
+	})},
+		Account{UID: "a2", Name: "Joint"}, r)[0]
+	if sp.Account != "a2" || sp.AccountName != "Joint" || sp.Space != "Holiday" || !sp.Pending {
+		t.Errorf("space: %+v", sp)
 	}
-	if h := got[0].Local.Hour(); h != 0 || got[0].Local.Day() != 1 { // 23:30 UTC on 30 June is 00:30 BST on 1 July
-		t.Errorf("local time %v", got[0].Local)
+	if h := main.Local.Hour(); h != 0 || main.Local.Day() != 1 { // 23:30 UTC on 30 June is 00:30 BST on 1 July
+		t.Errorf("local time %v", main.Local)
+	}
+}
+
+func TestReasonSaysNameOnly(t *testing.T) {
+	r := Rules{HolderType: "INDIVIDUAL", OwnAccounts: []config.AccountMatch{{Name: "J SMITH"}, {SortCode: "090909", AccountNumber: "12121212"}}}
+	byNm := Classify([]starling.FeedItem{item("OUT", "FASTER_PAYMENTS_OUT", func(i *starling.FeedItem) { i.CounterPartyName = "J SMITH" })}, Account{}, r)[0]
+	byAcct := Classify([]starling.FeedItem{item("OUT", "FASTER_PAYMENTS_OUT", func(i *starling.FeedItem) {
+		i.CounterPartyName = "other"
+		i.CounterPartySortCode, i.CounterPartyAccountNumber = "090909", "12121212"
+	})}, Account{}, r)[0]
+	if !strings.Contains(byNm.Reason, "(matched by name only)") || strings.Contains(byAcct.Reason, "name only") {
+		t.Errorf("reasons: %q / %q", byNm.Reason, byAcct.Reason)
 	}
 }
 
 func TestRefundNotIncome(t *testing.T) {
 	it := item("IN", "MASTER_CARD", func(i *starling.FeedItem) { i.CounterPartyType = "MERCHANT"; i.CounterPartyName = "Shop" })
-	if c := Classify([]starling.FeedItem{it}, nil, Rules{HolderType: "INDIVIDUAL"})[0].Class; c != Refund {
+	if c := Classify([]starling.FeedItem{it}, Account{}, Rules{HolderType: "INDIVIDUAL"})[0].Class; c != Refund {
 		t.Fatalf("card refund classed %q", c)
 	}
 }
@@ -104,12 +133,12 @@ func TestRefundNotIncome(t *testing.T) {
 func TestOwnerPayBothSides(t *testing.T) {
 	biz := Rules{HolderType: "BUSINESS", OwnAccounts: []config.AccountMatch{{Name: "J SMITH"}}}
 	out := item("OUT", "FASTER_PAYMENTS_OUT", func(i *starling.FeedItem) { i.CounterPartyName = "J SMITH"; i.SpendingCategory = "DIRECTORS_WAGES" })
-	if g := Classify([]starling.FeedItem{out}, nil, biz)[0]; g.Class != OwnerPay || g.OwnerPayKind != "salary" {
+	if g := Classify([]starling.FeedItem{out}, Account{}, biz)[0]; g.Class != OwnerPay || g.OwnerPayKind != "salary" {
 		t.Errorf("business side: %+v", g)
 	}
 	pers := Rules{HolderType: "INDIVIDUAL", CompanyAccounts: []config.AccountMatch{{Name: "SMITH CONSULTING LTD"}}}
 	in := item("IN", "FASTER_PAYMENTS_IN", func(i *starling.FeedItem) { i.CounterPartyName = "SMITH CONSULTING LIMITED" })
-	if g := Classify([]starling.FeedItem{in}, nil, pers)[0]; g.Class != OwnerPay {
+	if g := Classify([]starling.FeedItem{in}, Account{}, pers)[0]; g.Class != OwnerPay {
 		t.Errorf("personal side: %+v", g)
 	}
 }
@@ -139,14 +168,14 @@ func TestSynthAgreement(t *testing.T) {
 				ht = "BUSINESS"
 			}
 			r := rulesFor(g, ht)
-			accts := map[string]string{g.Accounts[0].DefaultCategory: g.Accounts[0].Name}
+			acct := Account{UID: g.Accounts[0].UID, Name: g.Accounts[0].Name}
 			internal, owner, refunds, ignored := set(g.Truth.Internal), map[string]bool{}, set(g.Truth.Refunds), set(g.Truth.Ignored)
 			for _, it := range g.Truth.OwnerPay {
 				owner[it.UID] = true
 			}
 			n := 0
 			for _, items := range g.Feed {
-				for _, tx := range Classify(items, accts, r) {
+				for _, tx := range Classify(items, acct, r) {
 					n++
 					want := Class("")
 					switch {
@@ -159,11 +188,17 @@ func TestSynthAgreement(t *testing.T) {
 					case refunds[tx.UID]:
 						want = Refund
 					}
-					if want != "" && tx.Class != want {
+					if want == "" {
+						want = Spending
+						if tx.Direction == "IN" {
+							want = Income
+						}
+					}
+					// Everything outside the answer key is plain spending or income.
+					if tx.Class != want && !(want == Spending || want == Income) {
 						t.Errorf("%s/%d %s %q: class %q (%s), want %q", p, seed, tx.UID, tx.CounterPartyName, tx.Class, tx.Reason, want)
 					}
-					if want == "" && (tx.Class == Internal || tx.Class == OwnerPay || tx.Class == Refund || tx.Class == Ignored) &&
-						!ignoredStatuses[tx.Status] && tx.Source != "FASTER_PAYMENTS_REVERSAL" {
+					if (want == Spending || want == Income) && tx.Class != Spending && tx.Class != Income {
 						t.Errorf("%s/%d %s %q: %q (%s) not in the answer key", p, seed, tx.UID, tx.CounterPartyName, tx.Class, tx.Reason)
 					}
 				}
@@ -184,12 +219,15 @@ func set(s []string) map[string]bool {
 }
 
 func TestNormMatchesSynthNorm(t *testing.T) {
+	g := synth.Generate(1, synth.Personal, time.Date(2024, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC))
+	for _, it := range g.Truth.OwnerPay {
+		if got, want := normName(it.CounterPartyName), synth.Norm(it.CounterPartyName); got != want && normName(want) != got && strings.TrimSuffix(got, " LTD") != want {
+			t.Errorf("%q: normName %q, synth.Norm %q", it.CounterPartyName, got, want)
+		}
+	}
 	for _, n := range []string{"SMITH CONSULTING LTD", "SMITH CONSULTING LIMITED", "Smith  Consulting Ltd."} {
 		if got := normName(n); got != "SMITH CONSULTING LTD" {
 			t.Errorf("%q -> %q", n, got)
 		}
-	}
-	if synth.Norm("SMITH CONSULTING LIMITED") == "" {
-		t.Skip()
 	}
 }
