@@ -210,3 +210,67 @@ func TestUpcomingStandingOrderFrequencies(t *testing.T) {
 		t.Fatalf("items = %+v total %v", res.Items, res.Total)
 	}
 }
+
+func TestUpcomingLateVersusSkipped(t *testing.T) {
+	from, to := ukd(2026, 12, 1), ukd(2026, 12, 31)
+	// 3 days late: the overdue payment and the next one.
+	rec := []Recurring{rentStream("Gym", 3000, ukd(2026, 10, 28), ukd(2026, 11, 28))}
+	res := UpcomingPayments(KnownPayments{}, rec, nil, gbp(100000), from, to)
+	if len(res.Items) != 2 || !res.Items[0].Date.Equal(from) || !strings.Contains(res.Items[0].Basis, "overdue (expected 2026-11-28)") || !res.Items[1].Date.Equal(ukd(2026, 12, 28)) {
+		t.Fatalf("3 days late: items = %+v", res.Items)
+	}
+	// 20 days late: possibly skipped, so only the next occurrence, with a note.
+	rec = []Recurring{rentStream("Gym", 3000, ukd(2026, 10, 11), ukd(2026, 11, 11))}
+	res = UpcomingPayments(KnownPayments{}, rec, nil, gbp(100000), from, to)
+	if len(res.Items) != 1 || !res.Items[0].Date.Equal(ukd(2026, 12, 11)) || !strings.Contains(res.Items[0].Basis, "last expected 2026-11-11 not seen") {
+		t.Fatalf("20 days late: items = %+v", res.Items)
+	}
+	// The same for a mandate with no stream.
+	for _, tc := range []struct {
+		last    time.Time
+		items   int
+		overdue bool
+	}{{ukd(2026, 10, 28), 2, true}, {ukd(2026, 10, 11), 1, false}} {
+		known := KnownPayments{Mandates: []starling.Mandate{{Originator: "WATER CO", Status: "LIVE", LastPayment: &starling.MandatePayment{Date: tc.last, Amount: gbp(2500)}}}}
+		res = UpcomingPayments(known, nil, nil, gbp(100000), from, to)
+		if len(res.Items) != tc.items || strings.Contains(res.Items[0].Basis, "overdue") != tc.overdue ||
+			(!tc.overdue && !strings.Contains(res.Items[0].Basis, "not seen")) {
+			t.Errorf("mandate last %v: items = %+v", tc.last, res.Items)
+		}
+	}
+}
+
+func TestUpcomingScheduledPaymentReplacesOneOccurrence(t *testing.T) {
+	known := KnownPayments{Scheduled: []starling.ScheduledPayment{{PayeeName: "J SMITH", Amount: gbp(8000), NextDate: ukd(2026, 12, 6)}}}
+	rec := []Recurring{rentStream("J SMITH", 5000, ukd(2026, 11, 6), ukd(2026, 12, 6))}
+	res := UpcomingPayments(known, rec, nil, gbp(100000), ukd(2026, 12, 1), ukd(2027, 2, 28))
+	if len(res.Items) != 3 {
+		t.Fatalf("items = %+v", res.Items)
+	}
+	if res.Items[0].Amount != gbp(8000) || res.Items[0].Estimate || res.Items[1].Amount != gbp(5000) || !res.Items[1].Date.Equal(ukd(2027, 1, 6)) || res.Items[2].Amount != gbp(5000) {
+		t.Errorf("items = %+v", res.Items)
+	}
+}
+
+func TestUpcomingMonthEndClipped(t *testing.T) {
+	// A standing order on the 31st pays on the 30th in November; the stream last paid on the 30th.
+	known := KnownPayments{StandingOrders: []starling.StandingOrder{{UID: "so1", Amount: gbp(30000), Frequency: "MONTHLY", NextDate: ukd(2026, 12, 31)}}}
+	rec := []Recurring{rentStream("LANDLORD", 30000, ukd(2026, 11, 30), ukd(2026, 12, 31))}
+	res := UpcomingPayments(known, rec, nil, gbp(100000), ukd(2026, 12, 1), ukd(2026, 12, 31))
+	if len(res.Items) != 1 || res.Items[0].Estimate {
+		t.Fatalf("31st order vs 30th payment: items = %+v", res.Items)
+	}
+	// And the 28th of February against a 31st order.
+	rec[0].LastDate = ukd(2027, 2, 28)
+	known.StandingOrders[0].NextDate = ukd(2027, 3, 31)
+	rec[0].NextExpected = ukd(2027, 3, 31)
+	res = UpcomingPayments(known, rec, nil, gbp(100000), ukd(2027, 3, 1), ukd(2027, 3, 31))
+	if len(res.Items) != 1 || res.Items[0].Estimate {
+		t.Fatalf("31st order vs 28 Feb payment: items = %+v", res.Items)
+	}
+	// A payment on the 15th is not that order.
+	rec[0].LastDate = ukd(2027, 2, 15)
+	if res = UpcomingPayments(known, rec, nil, gbp(100000), ukd(2027, 3, 1), ukd(2027, 3, 31)); len(res.Items) != 2 {
+		t.Fatalf("15th payment: items = %+v", res.Items)
+	}
+}

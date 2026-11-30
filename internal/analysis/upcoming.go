@@ -54,6 +54,7 @@ type exact struct {
 	name, ref string
 	amount    starling.Money
 	dates     []time.Time
+	schedule  bool // a standing order: it carries the whole schedule, not one date
 }
 
 // UpcomingPayments lists what is due to go out from from to to (both
@@ -85,7 +86,7 @@ func UpcomingPayments(known KnownPayments, recurring []Recurring, income []Incom
 		}
 		dates = uniqueDays(dates)
 		name := firstNonEmpty(so.PayeeName, so.Reference, "Standing order")
-		exacts = append(exacts, exact{so.PayeeName, so.Reference, so.Amount, dates})
+		exacts = append(exacts, exact{so.PayeeName, so.Reference, so.Amount, dates, true})
 		for _, d := range dates {
 			if in(d) {
 				res.Items = append(res.Items, Upcoming{Date: d, Counterparty: name, Amount: so.Amount, Kind: "standing-order",
@@ -98,7 +99,7 @@ func UpcomingPayments(known KnownPayments, recurring []Recurring, income []Incom
 			continue
 		}
 		d := ukDay(sp.NextDate)
-		exacts = append(exacts, exact{sp.PayeeName, sp.Reference, sp.Amount, []time.Time{d}})
+		exacts = append(exacts, exact{sp.PayeeName, sp.Reference, sp.Amount, []time.Time{d}, false})
 		if in(d) {
 			res.Items = append(res.Items, Upcoming{Date: d, Counterparty: firstNonEmpty(sp.PayeeName, sp.Reference, "Scheduled payment"),
 				Amount: sp.Amount, Kind: "scheduled", Basis: "scheduled payment"})
@@ -107,7 +108,7 @@ func UpcomingPayments(known KnownPayments, recurring []Recurring, income []Incom
 
 	merged := mergeWithExact(recurring, exacts)
 	for i, r := range recurring {
-		if !isOutStream(r) || r.Status == "stopped" || r.NextExpected.IsZero() || merged[i] {
+		if !isOutStream(r) || r.Status == "stopped" || r.NextExpected.IsZero() || merged.full[i] {
 			continue
 		}
 		if r.Kind == "direct-debit" && cancelledMandate(known.Mandates, r.Counterparty) {
@@ -123,12 +124,21 @@ func UpcomingPayments(known KnownPayments, recurring []Recurring, income []Incom
 		}
 		months, days := cadenceMonths(r.Interval), cadenceDays(r.Interval)
 		next := ukDay(r.NextExpected)
-		if next.Before(fromD) && overdue(next, r.Interval, fromD) {
-			res.Items = append(res.Items, Upcoming{Date: fromD, Counterparty: r.Counterparty, Amount: r.Typical, Kind: kind, Estimate: true,
-				Basis: fmt.Sprintf("%s; overdue (expected %s)", basis, next.Format("2006-01-02"))})
+		note := ""
+		if next.Before(fromD) && !merged.occ[i][dayNum(next)] {
+			if late(next, r.Interval, fromD) {
+				res.Items = append(res.Items, Upcoming{Date: fromD, Counterparty: r.Counterparty, Amount: r.Typical, Kind: kind, Estimate: true,
+					Basis: fmt.Sprintf("%s; overdue (expected %s)", basis, next.Format("2006-01-02"))})
+			} else if overdue(next, r.Interval, fromD) {
+				note = fmt.Sprintf("; last expected %s not seen", next.Format("2006-01-02"))
+			}
 		}
 		for _, d := range projectFrom(next, months, days, fromD, toD) {
-			res.Items = append(res.Items, Upcoming{Date: d, Counterparty: r.Counterparty, Amount: r.Typical, Kind: kind, Estimate: true, Basis: basis})
+			if merged.occ[i][dayNum(d)] {
+				continue
+			}
+			res.Items = append(res.Items, Upcoming{Date: d, Counterparty: r.Counterparty, Amount: r.Typical, Kind: kind, Estimate: true, Basis: basis + note})
+			note = ""
 		}
 	}
 
@@ -142,15 +152,21 @@ func UpcomingPayments(known KnownPayments, recurring []Recurring, income []Incom
 		if gap := dayNum(fromD) - dayNum(last); gap > 62 {
 			continue
 		}
-		for i, d := range projectFrom(last, 1, 0, last.AddDate(0, 0, 1), toD) {
+		note := ""
+		for _, d := range projectFrom(last, 1, 0, last.AddDate(0, 0, 1), toD) {
+			basis := "last direct debit payment (low confidence: monthly assumed)"
 			if d.Before(fromD) {
-				if i > 0 || !overdue(d, "monthly", fromD) {
+				if !late(d, "monthly", fromD) {
+					note = fmt.Sprintf("; last expected %s not seen", d.Format("2006-01-02"))
 					continue
 				}
+				basis = fmt.Sprintf("%s; overdue (expected %s)", basis, d.Format("2006-01-02"))
 				d = fromD
+			} else {
+				basis += note
+				note = ""
 			}
-			res.Items = append(res.Items, Upcoming{Date: d, Counterparty: m.Originator, Amount: m.LastPayment.Amount, Kind: "direct-debit", Estimate: true,
-				Basis: "last direct debit payment (low confidence: monthly assumed)"})
+			res.Items = append(res.Items, Upcoming{Date: d, Counterparty: m.Originator, Amount: m.LastPayment.Amount, Kind: "direct-debit", Estimate: true, Basis: basis})
 		}
 	}
 
@@ -191,8 +207,20 @@ func UpcomingPayments(known KnownPayments, recurring []Recurring, income []Incom
 	return res
 }
 
-// overdue says whether a payment expected on next, before from, is only a
-// little late: within one interval and the cadence's tolerance.
+// late says whether a payment expected on next, before from, is only a
+// little late (the cadence's tolerance plus a day), so is likely still to come.
+func late(next time.Time, interval string, from time.Time) bool {
+	for _, c := range cadences {
+		if c.name == interval {
+			return dayNum(from)-dayNum(next) <= c.tol+1
+		}
+	}
+	return false
+}
+
+// overdue says whether a payment expected on next, before from, is within one
+// interval and tolerance: the stream may still be live though the payment was
+// missed or skipped.
 func overdue(next time.Time, interval string, from time.Time) bool {
 	for _, c := range cadences {
 		if c.name == interval {
@@ -377,59 +405,103 @@ func cancelledMandate(ms []starling.Mandate, counterparty string) bool {
 	return cancelled && !live
 }
 
-// mergeWithExact says which streams are the same payment as an exact entry.
-// Only standing-order and transfer streams can merge. A name or reference
-// match merges whatever the amounts; without one the amount must agree, a
-// date must fall within dateTol days of the stream's schedule, and the
-// entry's day of month (weekday for weekly streams) must be the stream's last
-// payment's. Pairs are taken best first, each stream and entry at most once.
-func mergeWithExact(rs []Recurring, exacts []exact) map[int]bool {
-	type pair struct{ r, e, score int }
+// merges says which streams, and which of their occurrences, an exact entry
+// replaces.
+type merges struct {
+	full map[int]bool         // streams that are a standing order's whole schedule
+	occ  map[int]map[int]bool // stream to the day numbers of occurrences a scheduled payment replaces
+}
+
+// mergeWithExact finds the streams that are the same payment as an exact
+// entry. Only standing-order and transfer streams can merge. A standing order
+// carries the whole schedule: a name or reference match merges the whole
+// stream whatever the amounts; without a name the amount must agree, a date
+// must fall within dateTol days of the stream's schedule, and the order's day
+// of month (weekday for weekly streams) must be the stream's last payment's.
+// A scheduled payment is one date, so it replaces only the stream's
+// occurrence within dateTol days of that date, on the same name or amount
+// and schedule evidence. Pairs are taken best first, each entry once and each
+// occurrence once.
+func mergeWithExact(rs []Recurring, exacts []exact) merges {
+	type pair struct{ r, e, score, occ int }
 	var pairs []pair
 	for i, r := range rs {
 		if !isOutStream(r) || r.Status == "stopped" || r.NextExpected.IsZero() || (r.Kind != "standing-order" && r.Kind != "transfer") {
 			continue
 		}
 		for j, e := range exacts {
-			if (e.name != "" && namesMatch(e.name, r.Counterparty)) || (e.ref != "" && namesMatch(e.ref, r.Counterparty)) {
-				pairs = append(pairs, pair{i, j, 0})
-			} else if dist, ok := dateMatch(r, e); ok {
-				pairs = append(pairs, pair{i, j, 1 + dist})
+			named := (e.name != "" && namesMatch(e.name, r.Counterparty)) || (e.ref != "" && namesMatch(e.ref, r.Counterparty))
+			dist, occ, ok := nearestOccurrence(r, e, named)
+			switch {
+			case e.schedule && named:
+				pairs = append(pairs, pair{i, j, 0, 0})
+			case ok:
+				pairs = append(pairs, pair{i, j, 1 + dist, occ})
+				if named {
+					pairs[len(pairs)-1].score = dist
+				}
 			}
 		}
 	}
 	sort.SliceStable(pairs, func(a, b int) bool { return pairs[a].score < pairs[b].score })
-	usedE, merged := map[int]bool{}, map[int]bool{}
+	m := merges{full: map[int]bool{}, occ: map[int]map[int]bool{}}
+	usedE := map[int]bool{}
 	for _, p := range pairs {
-		if !merged[p.r] && !usedE[p.e] {
-			merged[p.r], usedE[p.e] = true, true
-		}
-	}
-	return merged
-}
-
-// dateMatch says whether a stream and an entry agree on amount and schedule
-// without a name, and how many days apart the closest dates are.
-func dateMatch(r Recurring, e exact) (int, bool) {
-	a := e.amount
-	if a.Currency != r.Typical.Currency || (a.MinorUnits != r.Typical.MinorUnits && a.MinorUnits != r.Last.MinorUnits) {
-		return 0, false
-	}
-	days := cadenceDays(r.Interval)
-	last := ukDay(r.LastDate)
-	best, ok := 0, false
-	for _, d := range e.dates {
-		d = ukDay(d)
-		if r.LastDate.IsZero() || (days > 0 && last.Weekday() != d.Weekday()) || (days == 0 && last.Day() != d.Day()) {
+		if usedE[p.e] || m.full[p.r] {
 			continue
 		}
-		lo, hi := d.AddDate(0, 0, -3*dateTol), d.AddDate(0, 0, 3*dateTol)
-		for _, o := range projectFrom(ukDay(r.NextExpected), cadenceMonths(r.Interval), days, lo, hi) {
-			diff := absInt(dayNum(o) - dayNum(d))
-			if diff <= dateTol && (!ok || diff < best) {
-				best, ok = diff, true
+		if exacts[p.e].schedule {
+			m.full[p.r] = true
+		} else {
+			if m.occ[p.r] == nil {
+				m.occ[p.r] = map[int]bool{}
+			}
+			if m.occ[p.r][p.occ] {
+				continue
+			}
+			m.occ[p.r][p.occ] = true
+		}
+		usedE[p.e] = true
+	}
+	return m
+}
+
+// nearestOccurrence finds the stream's occurrence closest to one of the
+// entry's dates, within dateTol days. Without a name match the amount must
+// agree and the entry's date must fall on the stream's day of month (or
+// weekday). It returns the distance in days and the occurrence's day number.
+func nearestOccurrence(r Recurring, e exact, named bool) (dist, occ int, ok bool) {
+	days := cadenceDays(r.Interval)
+	if !named {
+		a := e.amount
+		if a.Currency != r.Typical.Currency || (a.MinorUnits != r.Typical.MinorUnits && a.MinorUnits != r.Last.MinorUnits) || r.LastDate.IsZero() {
+			return 0, 0, false
+		}
+	}
+	last := ukDay(r.LastDate)
+	for _, d := range e.dates {
+		d = ukDay(d)
+		if !named && !sameSlot(last, d, days) {
+			continue
+		}
+		for _, o := range projectFrom(ukDay(r.NextExpected), cadenceMonths(r.Interval), days, d.AddDate(0, 0, -3*dateTol), d.AddDate(0, 0, 3*dateTol)) {
+			if diff := absInt(dayNum(o) - dayNum(d)); diff <= dateTol && (!ok || diff < dist) {
+				dist, occ, ok = diff, dayNum(o), true
 			}
 		}
 	}
-	return best, ok
+	return dist, occ, ok
 }
+
+// sameSlot says whether two dates fall on the same weekday (fixed-day
+// cadences) or day of month. At a month end a payment is clipped to the month's
+// length, so a payment on the last day of its month matches a day at or after
+// it, and the reverse.
+func sameSlot(a, b time.Time, days int) bool {
+	if days > 0 {
+		return a.Weekday() == b.Weekday()
+	}
+	return a.Day() == b.Day() || (isLastDay(a) && b.Day() >= a.Day()) || (isLastDay(b) && a.Day() >= b.Day())
+}
+
+func isLastDay(t time.Time) bool { return t.AddDate(0, 0, 1).Day() == 1 }
