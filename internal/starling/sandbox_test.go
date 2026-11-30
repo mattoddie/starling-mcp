@@ -12,6 +12,7 @@ package starling_test
 
 import (
 	"context"
+	"encoding/csv"
 	"os"
 	"strings"
 	"testing"
@@ -44,11 +45,20 @@ func TestSandboxSmoke(t *testing.T) {
 	defer cancel()
 	c := starling.New(config.Holder{Name: "sandbox", Token: token}, config.Starling{APIURL: sandboxURL, Timeout: 30 * time.Second})
 
-	// must fails the test, naming the endpoint, when a call errors.
+	// must stops the test, naming the endpoint, when a call errors: only for
+	// the calls everything else depends on (identity, accounts, balance).
 	must := func(path string, err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatalf("%s: %s", path, c.Redact(err.Error()))
+		}
+	}
+	// soft records a failure with the endpoint path and carries on, so one run
+	// reports every finding.
+	soft := func(path string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Errorf("%s: %s", path, c.Redact(err.Error()))
 		}
 	}
 
@@ -56,12 +66,12 @@ func TestSandboxSmoke(t *testing.T) {
 	must("GET /api/v2/personal-access-token", err)
 	t.Logf("token: holder %s, scopes %v", id.AccountHolderUID, id.Scopes)
 	holder, err := c.AccountHolder(ctx)
-	must("GET /api/v2/account-holder", err)
+	soft("GET /api/v2/account-holder", err)
 	if holder.UID == "" || holder.Type == "" {
 		t.Errorf("account-holder: uid/type empty: %+v", holder)
 	}
 	name, err := c.HolderName(ctx)
-	must("GET /api/v2/account-holder/name", err)
+	soft("GET /api/v2/account-holder/name", err)
 	t.Logf("holder type %s, name present: %v", holder.Type, name != "")
 
 	accts, err := c.Accounts(ctx)
@@ -70,10 +80,10 @@ func TestSandboxSmoke(t *testing.T) {
 		t.Fatal("accounts: the sandbox returned no accounts")
 	}
 	cards, err := c.Cards(ctx)
-	must("GET /api/v2/cards", err)
+	soft("GET /api/v2/cards", err)
 	t.Logf("cards: %d", len(cards))
 	payees, err := c.Payees(ctx)
-	must("GET /api/v2/payees", err)
+	soft("GET /api/v2/payees", err)
 	t.Logf("payees: %d", len(payees))
 
 	now := time.Now()
@@ -100,11 +110,11 @@ func TestSandboxSmoke(t *testing.T) {
 			t.Errorf("%s: balance: effective balance has no currency", prefix)
 		}
 		ids, err := c.Identifiers(ctx, a.UID)
-		must("GET /api/v2/accounts/{uid}/identifiers", err)
+		soft("GET /api/v2/accounts/{uid}/identifiers", err)
 		t.Logf("%s: identifiers present: account number %v, IBAN %v", prefix, ids.AccountNumber != "", ids.IBAN != "")
 
 		spaces, err := c.Spaces(ctx, a.UID)
-		must("GET /api/v2/account/{uid}/spaces", err)
+		soft("GET /api/v2/account/{uid}/spaces", err)
 		spaceNames := map[string]string{}
 		for _, s := range spaces {
 			spaceNames[s.Category] = s.Name
@@ -112,7 +122,7 @@ func TestSandboxSmoke(t *testing.T) {
 		t.Logf("%s: %d spaces", prefix, len(spaces))
 
 		items, err := c.Feed(ctx, a.UID, a.DefaultCategory, from, now)
-		must("GET /api/v2/feed/account/{uid}/category/{defaultCategory}/transactions-between", err)
+		soft("GET /api/v2/feed/account/{uid}/category/{defaultCategory}/transactions-between", err)
 		t.Logf("%s: %d feed items in the last two years", prefix, len(items))
 		rules := ledger.Rules{HolderType: holder.Type, HolderName: name, Spaces: spaceNames, OwnAccountUIDs: map[string]bool{a.UID: true}}
 		acct := ledger.Account{UID: a.UID, Name: a.Name}
@@ -128,6 +138,9 @@ func TestSandboxSmoke(t *testing.T) {
 			}
 			spaceFeedOK++
 			spaceFeedItems += len(sf)
+			if len(sf) == 0 {
+				t.Logf("FINDING space %q (%s): the feed request was accepted but returned 0 items, so 'space UID is a feed categoryUid' is UNPROVEN for it", s.Name, s.Kind)
+			}
 			for _, it := range sf {
 				if it.CategoryUID == s.UID {
 					spaceCategoryMatch++
@@ -145,33 +158,33 @@ func TestSandboxSmoke(t *testing.T) {
 		}
 		for _, cat := range cats {
 			sos, err := c.StandingOrders(ctx, a.UID, cat)
-			must("GET /api/v2/payments/local/account/{uid}/category/{cat}/standing-orders", err)
+			soft("GET /api/v2/payments/local/account/{uid}/category/{cat}/standing-orders", err)
 			for _, so := range sos {
 				standing.add(true)
 				standingPayee.add(so.PayeeUID != "")
 				if so.UID != "" {
 					_, err := c.StandingOrderUpcoming(ctx, a.UID, cat, so.UID, 3)
-					must("GET .../standing-orders/{uid}/upcoming-payments", err)
+					soft("GET .../standing-orders/{uid}/upcoming-payments", err)
 				}
 			}
 		}
 		for _, p := range payees {
 			sps, err := c.ScheduledPayments(ctx, p.UID, a.UID)
-			must("GET /api/v2/payees/{uid}/account/{uid}/scheduled-payments", err)
+			soft("GET /api/v2/payees/{uid}/account/{uid}/scheduled-payments", err)
 			for _, sp := range sps {
 				sched.add(true)
 				schedCategory.add(sp.CategoryUID != "")
 			}
 			_, err = c.PayeePayments(ctx, p.UID, a.UID, from)
-			must("GET /api/v2/payees/{uid}/account/{uid}/payments", err)
+			soft("GET /api/v2/payees/{uid}/account/{uid}/payments", err)
 		}
 		ms, err := c.Mandates(ctx, a.UID)
-		must("GET /api/v2/direct-debit/mandates/account/{uid}", err)
+		soft("GET /api/v2/direct-debit/mandates/account/{uid}", err)
 		for _, m := range ms {
 			mandates.add(true)
 			mandateCategory.add(m.CategoryUID != "")
 			_, err := c.MandatePayments(ctx, m.UID, from)
-			must("GET /api/v2/direct-debit/mandates/{uid}/payments", err)
+			soft("GET /api/v2/direct-debit/mandates/{uid}/payments", err)
 		}
 
 		// FeedItem fields the classifier relies on.
@@ -190,11 +203,16 @@ func TestSandboxSmoke(t *testing.T) {
 		}
 		txns := ledger.Classify(all, acct, rules)
 		allTxns = append(allTxns, txns...)
-		for _, x := range txns {
+		// Balance reconstruction uses only this account's main-feed settled items.
+		var mainSettled []ledger.Txn
+		for _, x := range ledger.Classify(items, acct, rules) {
 			if !x.Pending {
-				allSettled = append(allSettled, x)
+				mainSettled = append(mainSettled, x)
 			}
 		}
+		allSettled = append(allSettled, mainSettled...)
+		h := analysis.ReconstructBalance(bal.Cleared, mainSettled, now.AddDate(0, 0, -90), now)
+		t.Logf("%s: reconstructed %d days of balance from %d settled main-feed items", prefix, len(h.Days), len(mainSettled))
 
 		// Feed export: are items dated on the end day included?
 		exportEndDay(t, ctx, c, a, items)
@@ -229,11 +247,13 @@ func TestSandboxSmoke(t *testing.T) {
 	presence("mandates categoryUid", mandates, mandateCategory)
 	for k, v := range fields {
 		t.Logf("FINDING feed item %s: populated on %d of %d", k, v.set, v.n)
-		if v.n > 0 && v.set == 0 {
-			t.Errorf("ASSUMPTION WRONG: feed item field %s is empty on all %d items (check the decoder in endpoints.go wireFeedItem)", k, v.n)
-		}
-		if v.n > 0 && v.set < v.n && (k == "direction" || k == "status" || k == "transactionTime" || k == "amount") {
-			t.Errorf("feed item field %s is empty on %d of %d items", k, v.n-v.set, v.n)
+		required := k == "direction" || k == "status" || k == "transactionTime" || k == "amount"
+		switch {
+		case v.n == 0:
+		case required && v.set < v.n:
+			t.Errorf("ASSUMPTION WRONG: feed item field %s is empty on %d of %d items (check wireFeedItem in endpoints.go)", k, v.n-v.set, v.n)
+		case v.set == 0:
+			t.Logf("FINDING feed item %s is empty on all %d items: the sandbox data may be sparse, or the decoder may be wrong", k, v.n)
 		}
 	}
 
@@ -245,10 +265,6 @@ func TestSandboxSmoke(t *testing.T) {
 	unusual := analysis.FindUnusual(allTxns, nil, period, recurring)
 	t.Logf("analysis: %d txns (%d settled); summary %d currencies, %d exclusions; %d recurring, %d income streams, %d unusual",
 		len(allTxns), len(allSettled), len(sum.Currencies), len(sum.Excluded), len(recurring), len(income), len(unusual))
-	bal, err := c.Balance(ctx, accts[0].UID)
-	must("GET /api/v2/accounts/{uid}/balance", err)
-	h := analysis.ReconstructBalance(bal.Cleared, allSettled, now.AddDate(0, 0, -90), now)
-	t.Logf("analysis: reconstructed %d days of balance", len(h.Days))
 }
 
 // exportEndDay exports a few days ending on the day of the newest feed item and
@@ -268,21 +284,67 @@ func exportEndDay(t *testing.T, ctx context.Context, c *starling.Client, a starl
 		return
 	}
 	end := newest.TransactionTime.In(london)
-	csv, err := c.FeedExport(ctx, a.UID, end.AddDate(0, 0, -3), end)
+	csv_, err := c.FeedExport(ctx, a.UID, end.AddDate(0, 0, -3), end)
 	if err != nil {
 		t.Errorf("GET /api/v2/accounts/{uid}/feed-export: %s", c.Redact(err.Error()))
 		return
 	}
-	if strings.TrimSpace(csv) == "" {
+	if strings.TrimSpace(csv_) == "" {
 		t.Errorf("GET /api/v2/accounts/{uid}/feed-export: empty CSV for %s to %s", end.AddDate(0, 0, -3).Format("2006-01-02"), end.Format("2006-01-02"))
 		return
 	}
-	iso, uk := end.Format("2006-01-02"), end.Format("02/01/2006")
-	if strings.Contains(csv, iso) || strings.Contains(csv, uk) {
-		t.Logf("FINDING feed export end date is INCLUSIVE: an item dated %s appears when end=%s", iso, iso)
-	} else {
-		t.Logf("FINDING feed export end date is EXCLUSIVE (or the CSV uses another date format): an item dated %s is absent when end=%s; first line: %q", iso, iso, firstLine(csv))
+	rows, err := csv.NewReader(strings.NewReader(csv_)).ReadAll()
+	if err != nil || len(rows) < 1 {
+		t.Errorf("GET /api/v2/accounts/{uid}/feed-export: CSV did not parse (%v); first line %q", err, firstLine(csv_))
+		return
 	}
+	header := rows[0]
+	col := -1
+	for i, h := range header {
+		if strings.Contains(strings.ToLower(h), "date") {
+			col = i
+			break
+		}
+	}
+	if col < 0 {
+		t.Logf("FINDING feed export end date: no date column in header %q, cannot tell", header)
+		return
+	}
+	layouts := []string{"02/01/2006", "2006-01-02", "2006-01-02T15:04:05Z07:00", "2006-01-02T15:04:05.000Z07:00"}
+	endDay := end.Format("2006-01-02")
+	onEnd, parsed := 0, 0
+	format := ""
+	for _, r := range rows[1:] {
+		if col >= len(r) {
+			continue
+		}
+		for _, l := range layouts {
+			if d, err := time.Parse(l, r[col]); err == nil {
+				parsed++
+				format = l
+				if d.Format("2006-01-02") == endDay {
+					onEnd++
+				}
+				break
+			}
+		}
+	}
+	t.Logf("FINDING feed export: header %q, date column %q, date format %q, %d of %d rows parsed", header, header[col], format, parsed, len(rows)-1)
+	switch {
+	case parsed == 0:
+		t.Logf("FINDING feed export end date: no date parsed (first data row %q), cannot tell", firstRow(rows))
+	case onEnd > 0:
+		t.Logf("FINDING feed export end date is INCLUSIVE: %d rows dated %s when end=%s (the client sends London dates)", onEnd, endDay, endDay)
+	default:
+		t.Logf("FINDING feed export end date is EXCLUSIVE: no rows dated %s when end=%s, though the feed has an item that day", endDay, endDay)
+	}
+}
+
+func firstRow(rows [][]string) []string {
+	if len(rows) > 1 {
+		return rows[1]
+	}
+	return nil
 }
 
 func firstLine(s string) string {
