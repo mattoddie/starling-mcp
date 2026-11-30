@@ -123,7 +123,7 @@ jobs:
             -H 'Accept: application/json, text/event-stream' \
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq '.result.tools | length')
           echo "Tools registered: $tools"
-          test "$tools" -gt 0
+          test "$tools" -eq "$(jq '.tools | length' mcpb/manifest.json)"
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8080/mcp -d '{}')
           test "$code" = 401
           sleep 6

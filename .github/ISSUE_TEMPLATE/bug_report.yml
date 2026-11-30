@@ -36,7 +36,7 @@ body:
     validations:
       required: true
   - type: input
-    id: tariff
+    id: account_type
     attributes:
       label: Account type
       description: Whether it is a personal, joint or business account, and anything unusual about it (Spaces, foreign currency, a business with several accounts).

@@ -7,7 +7,7 @@ body:
     attributes:
       label: What would you like to do?
       description: Describe what you'd like to ask your assistant to do, or what's missing today.
-      placeholder: e.g. "I'd like to know how much my heat pump used last month compared with the same month last year."
+      placeholder: e.g. "I'd like to see how much I spent on eating out last month compared with the same month last year."
     validations:
       required: true
   - type: textarea

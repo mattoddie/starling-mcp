@@ -1,4 +1,4 @@
-<!-- Title: use Conventional Commits, e.g. "fix(consumption): convert gas cost when the meter reports kWh". It becomes the commit on main. See CONTRIBUTING.md. -->
+<!-- Title: use Conventional Commits, e.g. "fix(transactions): keep pending items in the summary". It becomes the commit on main. See CONTRIBUTING.md. -->
 
 ## What does this change?
 
@@ -12,7 +12,7 @@
 
 - [ ] `make test` and `make lint` pass
 - [ ] New or changed tools have tests, and `make docs` has been run
-- [ ] New tools that change anything are gated with `Write`, with the right `Destructive` and `OpenWorld` flags
+- [ ] New tools are `Gate: Read` and only call GET endpoints (nothing moves money or changes state)
 - [ ] Docs updated where behaviour changed (README / `docs/`)
 - [ ] `CHANGELOG.md` has an entry under **Unreleased** for user-facing changes
 - [ ] No access tokens, account numbers, sort codes, IBANs or real transaction data in code, tests or screenshots
