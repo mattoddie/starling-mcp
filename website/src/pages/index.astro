@@ -10,15 +10,16 @@ const GITHUB = "https://github.com/mattoddie/starling-mcp";
 const prices = [14, 22, 9, 31, 18, 42, 36, 12, 16, 8, 24, 11, 19, 90, 28, 33, 15, 21, 10, 14, 26, 44, 38, 17, 19, -25, 12, 23, 14, 18, 35, 40, 13, 20, 9, 16, 128, 27, 30, 18, 12, 22, 31, 14, 25, 11, 17, 19];
 const BAR = { x0: 24, step: 29.4, width: 21, zero: 300 };
 const barH = (v: number) => (Math.abs(v) <= 60 ? Math.abs(v) * 2 + 3 : 123 + (Math.abs(v) - 60) * 0.2);
-const cheapestStart = 20; // the four days before payday, highlighted when the first reply lands
+const cheapestStart = 21; // the four days before payday (21 to 24 Nov), highlighted when the first reply lands
 const bars = prices.map((v, i) => {
   const h = Math.max(3, barH(v));
   const cls = [v < 0 ? "neg" : "", i >= cheapestStart && i < cheapestStart + 4 ? "cheap" : "", i === 36 ? "peak" : ""].filter(Boolean).join(" ");
   return { x: BAR.x0 + i * BAR.step, y: v >= 0 ? BAR.zero - h : BAR.zero, h, cls };
 });
-const dayLabel = (i: number) => new Date(Date.UTC(2026, 9, 1 + i)).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+// Day 0 is 31 Oct, so the payday bar (day 25) is 25 Nov, as in the example chat.
+const dayLabel = (i: number) => new Date(Date.UTC(2026, 9, 31 + i)).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const cheapWindow = { x: BAR.x0 + cheapestStart * BAR.step - 5, width: BAR.step * 4 + 1, label: "before payday" };
-const nowSlot = 20;
+const nowSlot = 21;
 const title = "starling-mcp: Starling Bank MCP server for AI assistants";
 
 const toolsetIcons: Record<string, string> = {
@@ -178,7 +179,7 @@ const brewConnectSnippet = `claude mcp add starling \\
           <g class="ticks">
             {[0, 12, 24, 36, 47].map((i) => <text x={BAR.x0 + i * BAR.step + BAR.width / 2} y="372" text-anchor="middle">{dayLabel(i)}</text>)}
           </g>
-          <g class="meter" transform="translate(40 70)">
+          <g class="meter" transform="translate(762 70)">
             <rect width="190" height="64" rx="14" />
             <circle cx="24" cy="32" r="6" />
             <text class="live" x="42" y="31">£1,420</text>
@@ -224,7 +225,7 @@ const brewConnectSnippet = `claude mcp add starling \\
               </div>
               <div class="msg bot" data-step="2">
                 Payday looks like <mark>25 Nov</mark>. You have <mark>£1,420.55</mark> now and <mark>£868.00</mark> is due before then,
-                so about <mark>£552.55</mark> should be left, a little less if card payments are still pending.
+                so about <mark>£552.55</mark> should be left, with pending card payments already taken off.
               </div>
               <div class="msg user" data-step="3">Has anything gone up in price?</div>
               <div class="calls" data-step="4">
