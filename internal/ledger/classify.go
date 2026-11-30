@@ -125,7 +125,9 @@ func ownerPayKind(it starling.FeedItem) string {
 		return w == "salary" || w == "salaries" || w == "wage" || w == "wages" || w == "payroll"
 	}):
 		return "salary"
-	case has(func(w string) bool { return w == "div" || w == "divs" || w == "divi" || strings.HasPrefix(w, "dividend") }):
+	case has(func(w string) bool {
+		return w == "div" || w == "divs" || w == "divi" || strings.HasPrefix(w, "dividend")
+	}):
 		return "dividend"
 	case has(func(w string) bool { return w == "drawing" || w == "drawings" }):
 		return "drawings"

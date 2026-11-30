@@ -29,7 +29,7 @@ func TestClassifyRules(t *testing.T) {
 		Spaces:          map[string]string{"sp": "Holiday"}, OwnAccountUIDs: map[string]bool{"own": true}}
 	business := Rules{HolderType: "BUSINESS", HolderName: "SMITH CONSULTING LTD", OwnAccounts: personal.OwnAccounts,
 		CompanyAccounts: []config.AccountMatch{{SortCode: "30-30-30", AccountNumber: "55554444"}, {Name: "Smith Consulting Tax"}},
-		OtherHolders: []OtherHolder{{Name: "Pat", Type: "INDIVIDUAL", Matches: []config.AccountMatch{{Name: "P JONES"}}}}}
+		OtherHolders:    []OtherHolder{{Name: "Pat", Type: "INDIVIDUAL", Matches: []config.AccountMatch{{Name: "P JONES"}}}}}
 	tests := []struct {
 		name string
 		it   starling.FeedItem
