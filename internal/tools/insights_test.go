@@ -26,7 +26,7 @@ func insightHolders(t *testing.T, profile synth.Profile, holderType string, muta
 	s := starlingtest.New(t, f)
 	cfg := config.Starling{APIURL: s.URL, Timeout: 5 * time.Second, CacheTTL: time.Minute,
 		Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}}
-	return NewHolders(cfg)
+	return newTestHolders(cfg)
 }
 
 func callJSON(t *testing.T, h *Holders, name string, args map[string]any, out any) string {
@@ -44,7 +44,7 @@ func callJSON(t *testing.T, h *Holders, name string, args map[string]any, out an
 func TestSpendingSummaryMatchesAnalysis(t *testing.T) {
 	h := insightHolders(t, synth.Personal, "INDIVIDUAL", nil)
 	ctx := context.Background()
-	p, err := analysis.ParsePeriod("2026-06", time.Now(), config.MonthDay{})
+	p, err := analysis.ParsePeriod("2026-06", testNow, config.MonthDay{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestSpendingSummaryMatchesAnalysis(t *testing.T) {
 func TestFindRecurringMatchesAnalysis(t *testing.T) {
 	h := insightHolders(t, synth.Personal, "INDIVIDUAL", nil)
 	hold, _ := h.Get("")
-	now := time.Now()
+	now := testNow
 	today := ukToday(now)
 	txns, _, err := hold.Txns(context.Background(), "", today.AddDate(0, 0, -548), today.AddDate(0, 0, 1))
 	if err != nil {
@@ -207,9 +207,9 @@ func TestUpcomingPayments(t *testing.T) {
 		f.Payees = []starling.Payee{{UID: "payee-1", Name: "Orchard Lettings", Type: "BUSINESS",
 			Accounts: []starling.PayeeAccount{{UID: "pa-1", Description: "Main"}}}}
 		f.StandingOrders = map[string][]starling.StandingOrder{a.UID + "/" + cat: {{UID: "so-1", PayeeUID: "payee-1", Reference: "Rent", CategoryUID: cat,
-			Amount: starling.Money{Currency: "GBP", MinorUnits: 80000}, Frequency: "MONTHLY", NextDate: time.Now().AddDate(0, 0, 3)}}}
+			Amount: starling.Money{Currency: "GBP", MinorUnits: 80000}, Frequency: "MONTHLY", NextDate: testNow.AddDate(0, 0, 3)}}}
 		f.Scheduled = map[string][]starling.ScheduledPayment{"payee-1": {{PayeeUID: "payee-1", PayeeName: "Orchard Lettings", Reference: "Deposit", CategoryUID: cat,
-			Amount: starling.Money{Currency: "GBP", MinorUnits: 5000}, NextDate: time.Now().AddDate(0, 0, 5)}}}
+			Amount: starling.Money{Currency: "GBP", MinorUnits: 5000}, NextDate: testNow.AddDate(0, 0, 5)}}}
 	})
 	var out struct {
 		Accounts []struct {
@@ -295,7 +295,7 @@ func TestIncomeOwnerPayBalanceUnusualMatchAnalysis(t *testing.T) {
 	h, _ := testHolders(t, false)
 	ctx := context.Background()
 	hold, _ := h.Get("")
-	now := time.Now()
+	now := testNow
 	today := ukToday(now)
 
 	// Income.
@@ -410,23 +410,23 @@ func TestUpcomingForecastsMainBalanceOnly(t *testing.T) {
 		}
 		key := a.UID + "/" + billsCat
 		for i := 0; i < 6; i++ {
-			at := time.Now().AddDate(0, -i, -2).UTC()
+			at := testNow.AddDate(0, -i, -2).UTC()
 			f.Feed[key] = append(f.Feed[key], starling.FeedItem{UID: "space-dd-" + string(rune('a'+i)), CategoryUID: billsCat,
 				Amount: starling.Money{Currency: "GBP", MinorUnits: 4000}, Direction: "OUT", Status: "SETTLED", Source: "DIRECT_DEBIT",
 				CounterPartyName: "Spaceco Utilities", Reference: "SP-1", SpendingCategory: "UTILITIES", TransactionTime: at, SettlementTime: at})
 		}
 		f.Mandates = []starling.Mandate{{UID: "m-space", Originator: "Spaceco Utilities", Status: "LIVE", AccountUID: a.UID, CategoryUID: billsCat,
-			LastPayment: &starling.MandatePayment{Date: time.Now().AddDate(0, 0, -20), Amount: starling.Money{Currency: "GBP", MinorUnits: 4000}}}}
+			LastPayment: &starling.MandatePayment{Date: testNow.AddDate(0, 0, -20), Amount: starling.Money{Currency: "GBP", MinorUnits: 4000}}}}
 		f.Payees = []starling.Payee{{UID: "payee-9", Name: "Spaceco Lettings", Accounts: []starling.PayeeAccount{{UID: "pa-9"}}}}
 		f.Scheduled = map[string][]starling.ScheduledPayment{"payee-9": {{PayeeUID: "payee-9", PayeeName: "Spaceco Lettings", CategoryUID: billsCat,
-			Amount: starling.Money{Currency: "GBP", MinorUnits: 7700}, NextDate: time.Now().AddDate(0, 0, 4)}}}
+			Amount: starling.Money{Currency: "GBP", MinorUnits: 7700}, NextDate: testNow.AddDate(0, 0, 4)}}}
 	})
 	// Without the filter the space's payments would be a detected stream.
 	hold, _ := h.Get("")
-	today := ukToday(time.Now())
+	today := ukToday(testNow)
 	txns, _, _ := hold.Txns(context.Background(), "", today.AddDate(0, 0, -548), today.AddDate(0, 0, 1))
 	found := false
-	for _, r := range analysis.FindRecurring(txns, time.Now(), "out") {
+	for _, r := range analysis.FindRecurring(txns, testNow, "out") {
 		found = found || r.Counterparty == "Spaceco Utilities"
 	}
 	if !found {
@@ -460,8 +460,8 @@ func TestMultiCurrencyHolder(t *testing.T) {
 		f.Spaces[eur.UID] = nil
 		f.Payees = []starling.Payee{{UID: "payee-eu", Name: "Berlin Landlord", Accounts: []starling.PayeeAccount{{UID: "pa-eu"}}}}
 		f.Scheduled = map[string][]starling.ScheduledPayment{"payee-eu": {
-			{PayeeUID: "payee-eu", PayeeName: "Berlin Landlord", CategoryUID: gbp.DefaultCategory, Amount: starling.Money{Currency: "EUR", MinorUnits: 3000}, NextDate: time.Now().AddDate(0, 0, 3)},
-			{PayeeUID: "payee-eu", PayeeName: "Berlin Landlord", Reference: "eur", CategoryUID: eurCat, Amount: starling.Money{Currency: "EUR", MinorUnits: 9000}, NextDate: time.Now().AddDate(0, 0, 5)},
+			{PayeeUID: "payee-eu", PayeeName: "Berlin Landlord", CategoryUID: gbp.DefaultCategory, Amount: starling.Money{Currency: "EUR", MinorUnits: 3000}, NextDate: testNow.AddDate(0, 0, 3)},
+			{PayeeUID: "payee-eu", PayeeName: "Berlin Landlord", Reference: "eur", CategoryUID: eurCat, Amount: starling.Money{Currency: "EUR", MinorUnits: 9000}, NextDate: testNow.AddDate(0, 0, 5)},
 		}}
 	})
 	var up struct {

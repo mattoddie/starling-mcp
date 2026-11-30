@@ -28,7 +28,7 @@ func billsHolders(t *testing.T, show bool, mutate func(*starlingtest.Fixture)) *
 			break
 		}
 	}
-	now := time.Now()
+	now := testNow
 	f.Mandates = []starling.Mandate{{UID: "m1", Reference: "REF-1", Originator: "SMITH CONSULTING LTD", Status: "LIVE", AccountUID: a.UID,
 		CategoryUID: a.DefaultCategory, Created: now.AddDate(-1, 0, 0), LastPayment: &starling.MandatePayment{Date: now.AddDate(0, 0, -5), Amount: gbpMoney(1500)}}}
 	var pays []starling.MandatePayment
@@ -49,7 +49,7 @@ func billsHolders(t *testing.T, show bool, mutate func(*starlingtest.Fixture)) *
 		mutate(&f)
 	}
 	s := starlingtest.New(t, f)
-	return NewHolders(config.Starling{APIURL: s.URL, Timeout: 5 * time.Second, CacheTTL: time.Minute, ShowIdentifiers: show,
+	return newTestHolders(config.Starling{APIURL: s.URL, Timeout: 5 * time.Second, CacheTTL: time.Minute, ShowIdentifiers: show,
 		Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}})
 }
 

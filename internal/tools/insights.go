@@ -341,7 +341,7 @@ func (c *Context) findRecurring(ctx context.Context, in recurringIn) (any, error
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
+	now := c.Holders.Now()
 	txns, err := ins.txnsIn(ctx, in.Account, ukToday(now).AddDate(0, 0, -days), ukToday(now).AddDate(0, 0, 1))
 	if err != nil {
 		return nil, err
@@ -523,7 +523,7 @@ func (c *Context) upcomingPayments(ctx context.Context, in upcomingIn) (any, err
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
+	now := c.Holders.Now()
 	today := ukToday(now)
 	type acct struct {
 		a         starling.Account
@@ -621,7 +621,7 @@ func (c *Context) income(ctx context.Context, in incomeIn) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
+	now := c.Holders.Now()
 	txns, err := ins.txnsIn(ctx, in.Account, ukToday(now).AddDate(0, 0, -days), ukToday(now).AddDate(0, 0, 1))
 	if err != nil {
 		return nil, err
@@ -742,7 +742,7 @@ func (c *Context) balanceHistory(ctx context.Context, in balanceIn) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
+	now := c.Holders.Now()
 	today := ukToday(now)
 	if !p.From.Before(today.AddDate(0, 0, 1)) {
 		return nil, errors.New("the period is in the future: balances can only be rebuilt for days up to today")
@@ -822,7 +822,7 @@ func (c *Context) findUnusual(ctx context.Context, in unusualIn) (any, error) {
 			cur = append(cur, t)
 		}
 	}
-	now := time.Now()
+	now := c.Holders.Now()
 	rec := analysis.FindRecurring(all, now, "out")
 	found := analysis.FindUnusual(cur, hist, p, rec)
 	shown := found

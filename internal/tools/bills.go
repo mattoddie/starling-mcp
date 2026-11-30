@@ -37,7 +37,7 @@ func (c *Context) directDebits(ctx context.Context, in HolderArgs) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	since := time.Now().Add(-directDebitHistory)
+	since := c.Holders.Now().Add(-directDebitHistory)
 	out := []map[string]any{}
 	for _, a := range accts {
 		ms, err := ins.h.Client().Mandates(ctx, a.UID)
@@ -147,7 +147,7 @@ func (c *Context) payees(ctx context.Context, in payeesIn) (any, error) {
 	if in.IncludeScheduled {
 		scheduled = ins.scheduledPayments(ctx, payees)
 	}
-	since := time.Now().Add(-payeeHistory)
+	since := c.Holders.Now().Add(-payeeHistory)
 	out := []map[string]any{}
 	for _, p := range payees {
 		accs := []map[string]any{}

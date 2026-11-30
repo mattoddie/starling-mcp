@@ -242,7 +242,7 @@ func TestGetTransaction(t *testing.T) {
 	f.Attachments = map[string][]map[string]any{item.UID: {{"feedItemAttachmentUid": "att-1"}}}
 	item.HasAttachment = true
 	srv := starlingtest.New(t, f)
-	h := NewHolders(config.Starling{APIURL: srv.URL, Timeout: time.Second, CacheTTL: time.Minute, Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}})
+	h := newTestHolders(config.Starling{APIURL: srv.URL, Timeout: time.Second, CacheTTL: time.Minute, Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}})
 	session := connect(t, NewServer(h, config.AllTools(), nil))
 	args := map[string]any{"account": acct, "category_uid": cat, "feed_item_uid": item.UID}
 	text, isErr := callTool(t, session, "starling_get_transaction", args)
@@ -287,7 +287,7 @@ func TestGetTransactionNotesMissingScopes(t *testing.T) {
 	}
 	// The mock has no card details for the item: the tool says so rather than failing.
 	srv := starlingtest.New(t, f)
-	h := NewHolders(config.Starling{APIURL: srv.URL, Timeout: time.Second, CacheTTL: time.Minute, Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}})
+	h := newTestHolders(config.Starling{APIURL: srv.URL, Timeout: time.Second, CacheTTL: time.Minute, Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}})
 	text, isErr := callTool(t, connect(t, NewServer(h, config.AllTools(), nil)), "starling_get_transaction",
 		map[string]any{"account": p.Accounts[0].UID, "category_uid": cat, "feed_item_uid": item.UID})
 	if isErr || !strings.Contains(text, "card payment details not available") {
@@ -300,7 +300,7 @@ func TestExportTransactions(t *testing.T) {
 	f := fixtureFrom(p, "INDIVIDUAL", "010203", "04050607", "account:read")
 	f.Export = "Date,Counter Party,Amount\n2026-06-01,SHOP,-1.00\n"
 	srv := starlingtest.New(t, f)
-	h := NewHolders(config.Starling{APIURL: srv.URL, Timeout: time.Second, CacheTTL: time.Minute, Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}})
+	h := newTestHolders(config.Starling{APIURL: srv.URL, Timeout: time.Second, CacheTTL: time.Minute, Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}})
 	session := connect(t, NewServer(h, config.AllTools(), nil))
 	text, isErr := callTool(t, session, "starling_export_transactions", map[string]any{"period": "2026-06"})
 	var out struct{ CSV, Note string }
@@ -311,7 +311,7 @@ func TestExportTransactions(t *testing.T) {
 	line := "2026-06-01,SHOP,-1.00\n"
 	f.Export = "Date,Counter Party,Amount\n" + strings.Repeat(line, (maxExportBytes/len(line))+50)
 	srv2 := starlingtest.New(t, f)
-	h2 := NewHolders(config.Starling{APIURL: srv2.URL, Timeout: time.Second, CacheTTL: time.Minute, Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}})
+	h2 := newTestHolders(config.Starling{APIURL: srv2.URL, Timeout: time.Second, CacheTTL: time.Minute, Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}})
 	text, isErr = callTool(t, connect(t, NewServer(h2, config.AllTools(), nil)), "starling_export_transactions", map[string]any{"period": "2026-06"})
 	if err := json.Unmarshal([]byte(text), &out); isErr || err != nil {
 		t.Fatalf("export: %v %v", isErr, err)
@@ -324,7 +324,7 @@ func TestExportTransactions(t *testing.T) {
 func singleHolder(t *testing.T, f starlingtest.Fixture) (*Holders, *starlingtest.Server) {
 	t.Helper()
 	srv := starlingtest.New(t, f)
-	return NewHolders(config.Starling{APIURL: srv.URL, Timeout: time.Second, CacheTTL: time.Minute,
+	return newTestHolders(config.Starling{APIURL: srv.URL, Timeout: time.Second, CacheTTL: time.Minute,
 		Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}}), srv
 }
 

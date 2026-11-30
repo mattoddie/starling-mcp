@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/mattoddie/starling-mcp/internal/analysis"
 	"github.com/mattoddie/starling-mcp/internal/ledger"
@@ -195,7 +194,7 @@ func (c *Context) period(s string) (analysis.Period, error) {
 	if s == "" {
 		s = defaultPeriod
 	}
-	return analysis.ParsePeriod(s, time.Now(), c.Holders.cfg.YearEnd)
+	return analysis.ParsePeriod(s, c.Holders.Now(), c.Holders.cfg.YearEnd)
 }
 
 func registerTransactions(c *Context) {

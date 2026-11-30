@@ -14,7 +14,7 @@ import (
 	"github.com/mattoddie/starling-mcp/internal/starling"
 )
 
-// MaxWindow is the longest span of transactions one request may ask for. The
+// maxWindowYears is the longest span of transactions one request may ask for. The
 // feed cache and the balance reconstruction do not bound a request themselves.
 const maxWindowYears = 6
 
@@ -23,6 +23,8 @@ type Holders struct {
 	cfg    config.Starling
 	byName map[string]*Holder
 	names  []string
+	// now is the clock the tools read "today" from: time.Now, or a fixed time in tests.
+	now func() time.Time
 }
 
 // Holder is one account holder: a client, a feed cache and lazily loaded details.
@@ -51,13 +53,20 @@ type holderInfo struct {
 
 // NewHolders creates the holders from the configured tokens.
 func NewHolders(cfg config.Starling) *Holders {
-	h := &Holders{cfg: cfg, byName: map[string]*Holder{}}
+	h := &Holders{cfg: cfg, byName: map[string]*Holder{}, now: time.Now}
 	for _, ch := range cfg.Holders {
 		h.byName[ch.Name] = &Holder{Name: ch.Name, cfg: cfg, all: h, client: starling.New(ch, cfg), cache: feed.New(cfg.CacheTTL, 0)}
 		h.names = append(h.names, ch.Name)
 	}
 	return h
 }
+
+// SetClock replaces the clock the tools read the current time from (time.Now by
+// default), so tests can pin "today" to their data.
+func (h *Holders) SetClock(now func() time.Time) { h.now = now }
+
+// Now is the current time by the holders' clock.
+func (h *Holders) Now() time.Time { return h.now() }
 
 // Names lists the configured holder names.
 func (h *Holders) Names() []string { return append([]string(nil), h.names...) }

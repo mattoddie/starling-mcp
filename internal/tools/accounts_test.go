@@ -20,7 +20,17 @@ import (
 var (
 	synthFrom = time.Date(2025, 12, 1, 0, 0, 0, 0, time.UTC)
 	synthTo   = time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	// testNow is "now" for the tools under test: midday on the last day of the
+	// synthetic data, so the tests do not depend on the day they run.
+	testNow = time.Date(2026, 11, 30, 12, 0, 0, 0, london)
 )
+
+// newTestHolders is NewHolders with the clock pinned to testNow.
+func newTestHolders(cfg config.Starling) *Holders {
+	h := NewHolders(cfg)
+	h.SetClock(func() time.Time { return testNow })
+	return h
+}
 
 // fixtureFrom converts a synthetic history into a mock API fixture.
 func fixtureFrom(g synth.Generated, holderType, sortCode, acctNo string, scopes ...string) starlingtest.Fixture {
@@ -51,7 +61,7 @@ func testHolders(t *testing.T, show bool) (*Holders, map[string]*starlingtest.Se
 	bs := starlingtest.New(t, fixtureFrom(b, "BUSINESS", "112233", "99887766", "account:read"))
 	cfg := config.Starling{APIURL: ps.URL, Timeout: 5 * time.Second, CacheTTL: time.Minute, ShowIdentifiers: show,
 		Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}, {Name: "ltd", Token: "business-token-0123456789"}}}
-	h := NewHolders(cfg)
+	h := newTestHolders(cfg)
 	// Point the business holder at its own mock server.
 	cfg2 := cfg
 	cfg2.APIURL = bs.URL
@@ -186,7 +196,7 @@ func TestListCards(t *testing.T) {
 	f := fixtureFrom(p, "INDIVIDUAL", "010203", "04050607")
 	f.Cards = []starling.Card{{UID: "c1", Last4: "4321", Enabled: true, Controls: map[string]bool{"online": true}}}
 	srv := starlingtest.New(t, f)
-	h := NewHolders(config.Starling{APIURL: srv.URL, Timeout: time.Second, CacheTTL: time.Minute, Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}})
+	h := newTestHolders(config.Starling{APIURL: srv.URL, Timeout: time.Second, CacheTTL: time.Minute, Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}})
 	text, isErr := callTool(t, connect(t, NewServer(h, config.AllTools(), nil)), "starling_list_cards", nil)
 	if isErr || !strings.Contains(text, "4321") {
 		t.Errorf("cards: %s", text)
@@ -259,7 +269,7 @@ func TestRulesWarnWhenAnotherHolderCannotBeRead(t *testing.T) {
 	t.Cleanup(denied.Close)
 	cfg := config.Starling{APIURL: ps.URL, Timeout: 5 * time.Second, CacheTTL: time.Minute,
 		Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}, {Name: "business", Token: "business-token-0123456789"}}}
-	h := NewHolders(cfg)
+	h := newTestHolders(cfg)
 	cfg2 := cfg
 	cfg2.APIURL = denied.URL
 	h.byName["business"].client = starling.New(cfg.Holders[1], cfg2)
@@ -291,7 +301,7 @@ func TestTxnsClassifySpaceLegsAndSkipSavingsGoals(t *testing.T) {
 		},
 	}
 	srv := starlingtest.New(t, f)
-	h := NewHolders(config.Starling{APIURL: srv.URL, Timeout: time.Second, CacheTTL: time.Minute, Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}})
+	h := newTestHolders(config.Starling{APIURL: srv.URL, Timeout: time.Second, CacheTTL: time.Minute, Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}})
 	d, _ := h.Get("default")
 	txns, warns, err := d.Txns(context.Background(), "Personal", at(1), at(20))
 	if err != nil || len(warns) != 0 {
