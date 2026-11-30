@@ -7,8 +7,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/mattoddie/starling-mcp/internal/starling"
 )
 
 func TestNoRedirects(t *testing.T) {
@@ -119,12 +117,52 @@ func TestOnlyGet(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := newClient(srv.URL)
-	c.Get(context.Background(), "/x", nil, nil)
-	c.GetRaw(context.Background(), "/y", nil, "text/csv")
+	if err := c.Get(context.Background(), "/x", nil, nil); err != nil {
+		t.Error(err)
+	}
+	if _, _, err := c.GetRaw(context.Background(), "/y", nil, "text/csv"); err != nil {
+		t.Error(err)
+	}
+	if len(methods) != 2 {
+		t.Errorf("recorded %d requests, want 2", len(methods))
+	}
 	for _, m := range methods {
 		if m != http.MethodGet {
 			t.Errorf("sent %s", m)
 		}
 	}
-	var _ = starling.MaxResponseBytes
+}
+
+func TestGetRawRedactsTextBodies(t *testing.T) {
+	for _, ct := range []string{"text/csv", "application/json", "text/plain"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", ct)
+			w.Write([]byte("a,b\n" + strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") + ",2\n"))
+		}))
+		b, _, err := newClient(srv.URL).GetRaw(context.Background(), "/x", nil, ct)
+		srv.Close()
+		if err != nil || strings.Contains(string(b), testToken) || !strings.Contains(string(b), "[redacted]") {
+			t.Errorf("%s: %q %v", ct, b, err)
+		}
+	}
+}
+
+func TestTokenAcrossTruncationCut(t *testing.T) {
+	for name, c := range map[string]struct {
+		status int
+		body   string
+	}{
+		"body":  {500, strings.Repeat("x", 295) + testToken},
+		"scope": {403, `{"scope":"` + strings.Repeat("x", 95) + testToken + `"}`},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(c.status)
+			w.Write([]byte(c.body))
+		}))
+		err := newClient(srv.URL).Get(context.Background(), "/x", nil, nil)
+		srv.Close()
+		if err == nil || strings.Contains(err.Error(), testToken[:8]) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }

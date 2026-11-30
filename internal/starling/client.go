@@ -153,7 +153,11 @@ func (c *Client) GetRaw(ctx context.Context, path string, q url.Values, accept s
 			if readErr != nil {
 				return nil, "", fmt.Errorf("%s: reading the response: %s", label, c.Redact(readErr.Error()))
 			}
-			return data, resp.Header.Get("Content-Type"), nil
+			ct := resp.Header.Get("Content-Type")
+			if isText(ct) {
+				data = c.redactJSON(data)
+			}
+			return data, ct, nil
 		}
 		retry := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable
 		if retry && attempt < maxRetries {
@@ -168,8 +172,17 @@ func (c *Client) GetRaw(ctx context.Context, path string, q url.Values, accept s
 			}
 			continue
 		}
+		data = c.redactJSON(data) // before any truncation, so a token can't be cut in half
 		return nil, "", &Error{Status: resp.StatusCode, Message: c.Redact(c.errorMessage(label, resp.StatusCode, data))}
 	}
+}
+
+// isText reports whether a Content-Type is a text format, where the token
+// could be echoed and then read by the model. Binary bodies are left alone.
+func isText(ct string) bool {
+	ct = strings.ToLower(ct)
+	return ct == "" || strings.HasPrefix(ct, "text/") || strings.Contains(ct, "json") ||
+		strings.Contains(ct, "csv") || strings.Contains(ct, "xml")
 }
 
 func (c *Client) errorMessage(label string, status int, data []byte) string {
