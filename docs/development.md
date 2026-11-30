@@ -9,6 +9,7 @@ This page is for people working on starling-mcp itself. Start with [CONTRIBUTING
 - [Tool design guidelines](#tool-design-guidelines)
 - [Testing](#testing)
 - [Running against a real account](#running-against-a-real-account)
+- [The sandbox smoke test](#the-sandbox-smoke-test)
 - [Docs that are generated](#docs-that-are-generated)
 - [The website](#the-website)
 
@@ -173,6 +174,21 @@ claude mcp add --transport http starling-dev http://localhost:8080/mcp --header 
 ```
 
 `.env` is in `.gitignore`. Keep it that way, and never paste a real token, account number, sort code, name or real transaction into issues, tests or fixtures.
+
+## The sandbox smoke test
+
+`internal/starling/sandbox_test.go` calls every typed endpoint on [Starling's sandbox](https://api-sandbox.starlingbank.com) and runs the analysis functions over what comes back. It also checks assumptions the code makes about the real API (a space's UID works as a feed `categoryUid`, whether a feed export's `end` day is inclusive, which fields standing orders, scheduled payments, mandates and feed items carry) and logs what it finds. It is behind the `sandbox` build tag, so `go test ./...` never runs it.
+
+1. At [developer.starlingbank.com](https://developer.starlingbank.com), create a sandbox customer and a sandbox personal access token with read scopes.
+2. Run it:
+
+```sh
+STARLING_SANDBOX_TOKEN=... go test -tags sandbox -v ./internal/starling/
+```
+
+Without the token the test skips with a message. A wrong assumption fails the test with the endpoint path.
+
+**Never commit the token**, and don't paste it into issues or logs. It is a credential even though the sandbox holds fake data.
 
 ## Docs that are generated
 
