@@ -21,13 +21,16 @@ type Upcoming struct {
 	Basis        string
 }
 
-// UpcomingResult is what is going out between From and To. Total and
-// BalanceAfter count only items in BalanceNow's currency; an item in another
-// currency is listed but never added in.
+// UpcomingResult is what is going out between From and To (both inclusive).
+// Total and BalanceAfter count only items in BalanceNow's currency; items in
+// another currency are listed, never added in, and totalled per currency in
+// Excluded. Pending card payments are in neither BalanceNow nor the forecast,
+// so BalanceAfter is optimistic by whatever is still pending.
 type UpcomingResult struct {
 	From, To     time.Time
 	Items        []Upcoming
 	Total        starling.Money
+	Excluded     []starling.Money // per other currency, the total of items not in Total
 	BalanceNow   starling.Money
 	BalanceAfter starling.Money
 	NextIncome   *IncomeStream
@@ -45,24 +48,33 @@ type KnownPayments struct {
 // transfer stream's date may be and still be the same payment.
 const dateTol = 4
 
+// exact is a payment Starling knows exactly: a standing order or scheduled
+// payment, with every date known for it (in or out of the window).
+type exact struct {
+	name, ref string
+	amount    starling.Money
+	dates     []time.Time
+}
+
 // UpcomingPayments lists what is due to go out from from to to (both
-// inclusive, UK days). Each payment appears once: a standing order or
-// scheduled payment known to Starling is exact and replaces any detected
-// stream for it, and a direct debit stream stands for its mandate. Stopped
-// streams and cancelled mandates are left out. Detected streams are
-// estimates and are projected on their schedule, not moved for weekends.
+// inclusive, UK days). Each payment appears once. A standing order or
+// scheduled payment known to Starling is exact and replaces the detected
+// stream for it: a stream merges with an entry whose payee name or reference
+// matches it (using the entry's amount), or, failing a name, whose amount
+// and date agree and whose day of month (weekday for weekly streams) is the
+// stream's; each stream and each entry merges at most once. A direct debit
+// stream stands for its mandate; a live mandate with no stream gets a
+// low-confidence estimate from its last payment. Stopped streams and
+// cancelled mandates are left out. Owner pay and moves to your own spaces
+// leave the main balance and are included. Detected streams are estimates,
+// projected on their schedule (not moved for weekends); one that is a little
+// overdue is dated from. Payments still pending are not in the forecast.
 func UpcomingPayments(known KnownPayments, recurring []Recurring, income []IncomeStream, balance starling.Money, from, to time.Time) UpcomingResult {
 	fromD, toD := ukDay(from), ukDay(to)
 	res := UpcomingResult{From: fromD, To: toD, BalanceNow: balance}
 	in := func(d time.Time) bool { return !d.Before(fromD) && !d.After(toD) }
 
-	type exact struct {
-		name, ref string
-		amount    starling.Money
-		dates     []time.Time // every known date, in or out of the window
-	}
 	var exacts []exact
-
 	for _, so := range known.StandingOrders {
 		dates := known.Upcoming[so.UID]
 		if len(dates) == 0 {
@@ -82,10 +94,10 @@ func UpcomingPayments(known KnownPayments, recurring []Recurring, income []Incom
 		}
 	}
 	for _, sp := range known.Scheduled {
-		d := ukDay(sp.NextDate)
 		if sp.NextDate.IsZero() {
 			continue
 		}
+		d := ukDay(sp.NextDate)
 		exacts = append(exacts, exact{sp.PayeeName, sp.Reference, sp.Amount, []time.Time{d}})
 		if in(d) {
 			res.Items = append(res.Items, Upcoming{Date: d, Counterparty: firstNonEmpty(sp.PayeeName, sp.Reference, "Scheduled payment"),
@@ -93,33 +105,52 @@ func UpcomingPayments(known KnownPayments, recurring []Recurring, income []Incom
 		}
 	}
 
-	for _, r := range recurring {
-		if !isOutStream(r) || r.Status == "stopped" || r.NextExpected.IsZero() {
+	merged := mergeWithExact(recurring, exacts)
+	for i, r := range recurring {
+		if !isOutStream(r) || r.Status == "stopped" || r.NextExpected.IsZero() || merged[i] {
 			continue
 		}
-		if r.Kind == "direct-debit" {
-			if cancelledMandate(known.Mandates, r.Counterparty) {
-				continue
-			}
+		if r.Kind == "direct-debit" && cancelledMandate(known.Mandates, r.Counterparty) {
+			continue
 		}
-		if r.Kind == "standing-order" || r.Kind == "transfer" {
-			covered := false
-			for _, e := range exacts {
-				if sameTransfer(r, e.name, e.ref, e.amount, e.dates) {
-					covered = true
-					break
+		basis := fmt.Sprintf("estimated from %s", firstNonEmpty(r.Evidence, r.Interval+" payments"))
+		kind := streamKind(r.Kind)
+		switch {
+		case r.Class == ledger.OwnerPay:
+			basis += "; owner pay"
+		case r.Class == ledger.Internal:
+			kind, basis = "transfer", basis+"; to your space or account"
+		}
+		months, days := cadenceMonths(r.Interval), cadenceDays(r.Interval)
+		next := ukDay(r.NextExpected)
+		if next.Before(fromD) && overdue(next, r.Interval, fromD) {
+			res.Items = append(res.Items, Upcoming{Date: fromD, Counterparty: r.Counterparty, Amount: r.Typical, Kind: kind, Estimate: true,
+				Basis: fmt.Sprintf("%s; overdue (expected %s)", basis, next.Format("2006-01-02"))})
+		}
+		for _, d := range projectFrom(next, months, days, fromD, toD) {
+			res.Items = append(res.Items, Upcoming{Date: d, Counterparty: r.Counterparty, Amount: r.Typical, Kind: kind, Estimate: true, Basis: basis})
+		}
+	}
+
+	for _, m := range known.Mandates {
+		if !liveMandate(m) || m.LastPayment == nil || representedByStream(recurring, m.Originator) {
+			continue
+		}
+		// Only a last payment is known, so assume a monthly debit when it was
+		// recent enough to be the previous month's; anything else is skipped.
+		last := ukDay(m.LastPayment.Date)
+		if gap := dayNum(fromD) - dayNum(last); gap > 62 {
+			continue
+		}
+		for i, d := range projectFrom(last, 1, 0, last.AddDate(0, 0, 1), toD) {
+			if d.Before(fromD) {
+				if i > 0 || !overdue(d, "monthly", fromD) {
+					continue
 				}
+				d = fromD
 			}
-			if covered {
-				continue
-			}
-		}
-		for _, d := range projectFrom(ukDay(r.NextExpected), cadenceMonths(r.Interval), cadenceDays(r.Interval), fromD, toD) {
-			if !in(d) {
-				continue
-			}
-			res.Items = append(res.Items, Upcoming{Date: d, Counterparty: r.Counterparty, Amount: r.Typical, Kind: streamKind(r.Kind), Estimate: true,
-				Basis: fmt.Sprintf("estimated from %s", firstNonEmpty(r.Evidence, r.Interval+" payments"))})
+			res.Items = append(res.Items, Upcoming{Date: d, Counterparty: m.Originator, Amount: m.LastPayment.Amount, Kind: "direct-debit", Estimate: true,
+				Basis: "last direct debit payment (low confidence: monthly assumed)"})
 		}
 	}
 
@@ -132,11 +163,18 @@ func UpcomingPayments(known KnownPayments, recurring []Recurring, income []Incom
 	})
 
 	res.Total = starling.Money{Currency: balance.Currency}
+	other := map[string]int64{}
 	for _, it := range res.Items {
 		if it.Amount.Currency == balance.Currency {
 			res.Total.MinorUnits += it.Amount.MinorUnits
+		} else {
+			other[it.Amount.Currency] += it.Amount.MinorUnits
 		}
 	}
+	for cur, v := range other {
+		res.Excluded = append(res.Excluded, starling.Money{Currency: cur, MinorUnits: v})
+	}
+	sort.Slice(res.Excluded, func(i, j int) bool { return res.Excluded[i].Currency < res.Excluded[j].Currency })
 	res.BalanceAfter = starling.Money{Currency: balance.Currency, MinorUnits: balance.MinorUnits - res.Total.MinorUnits}
 
 	for i := range income {
@@ -151,6 +189,40 @@ func UpcomingPayments(known KnownPayments, recurring []Recurring, income []Incom
 		}
 	}
 	return res
+}
+
+// overdue says whether a payment expected on next, before from, is only a
+// little late: within one interval and the cadence's tolerance.
+func overdue(next time.Time, interval string, from time.Time) bool {
+	for _, c := range cadences {
+		if c.name == interval {
+			return float64(dayNum(from)-dayNum(next)) <= c.approxDays()+float64(c.tol)
+		}
+	}
+	return false
+}
+
+// liveMandate says whether a mandate can still collect.
+func liveMandate(m starling.Mandate) bool {
+	if !m.Cancelled.IsZero() {
+		return false
+	}
+	switch strings.ToUpper(m.Status) {
+	case "", "LIVE", "ACTIVE":
+		return true
+	}
+	return false
+}
+
+// representedByStream says whether a detected direct debit stream is for the
+// originator, so the mandate need not be estimated separately.
+func representedByStream(rs []Recurring, originator string) bool {
+	for _, r := range rs {
+		if r.Kind == "direct-debit" && namesMatch(originator, r.Counterparty) {
+			return true
+		}
+	}
+	return false
 }
 
 func ukDay(t time.Time) time.Time {
@@ -181,11 +253,13 @@ func uniqueDays(ds []time.Time) []time.Time {
 	return out
 }
 
-// isOutStream says whether a detected stream is a payment out. Income, owner
-// pay and refunds are money in; internal moves are not payments to anyone.
+// isOutStream says whether a detected stream takes money out of the main
+// balance. Owner pay out is the company paying the director, and moves to your
+// own spaces or accounts leave the main balance too; income and refunds are
+// money in and ignored items are nothing.
 func isOutStream(r Recurring) bool {
 	switch r.Class {
-	case ledger.Income, ledger.OwnerPay, ledger.Refund, ledger.Ignored, ledger.Internal:
+	case ledger.Income, ledger.Refund, ledger.Ignored:
 		return false
 	}
 	return true
@@ -303,38 +377,59 @@ func cancelledMandate(ms []starling.Mandate, counterparty string) bool {
 	return cancelled && !live
 }
 
-// sameTransfer says whether a detected stream is the standing order or
-// scheduled payment with the given details. The amount must agree; then the
-// payee name (when Starling gives one) or a date within dateTol days of the
-// stream's schedule settles it, since standing orders carry no payee name.
-func sameTransfer(r Recurring, name, ref string, amount starling.Money, dates []time.Time) bool {
-	if amount.Currency != r.Typical.Currency || (amount.MinorUnits != r.Typical.MinorUnits && amount.MinorUnits != r.Last.MinorUnits) {
-		return false
-	}
-	if (name != "" && namesMatch(name, r.Counterparty)) || (ref != "" && namesMatch(ref, r.Counterparty)) {
-		return true
-	}
-	if len(dates) == 0 {
-		return false
-	}
-	lo, hi := ukDay(dates[0]), ukDay(dates[0])
-	for _, d := range dates {
-		d = ukDay(d)
-		if d.Before(lo) {
-			lo = d
+// mergeWithExact says which streams are the same payment as an exact entry.
+// Only standing-order and transfer streams can merge. A name or reference
+// match merges whatever the amounts; without one the amount must agree, a
+// date must fall within dateTol days of the stream's schedule, and the
+// entry's day of month (weekday for weekly streams) must be the stream's last
+// payment's. Pairs are taken best first, each stream and entry at most once.
+func mergeWithExact(rs []Recurring, exacts []exact) map[int]bool {
+	type pair struct{ r, e, score int }
+	var pairs []pair
+	for i, r := range rs {
+		if !isOutStream(r) || r.Status == "stopped" || r.NextExpected.IsZero() || (r.Kind != "standing-order" && r.Kind != "transfer") {
+			continue
 		}
-		if d.After(hi) {
-			hi = d
-		}
-	}
-	lo, hi = lo.AddDate(0, 0, -dateTol), hi.AddDate(0, 0, dateTol)
-	occ := projectFrom(ukDay(r.NextExpected), cadenceMonths(r.Interval), cadenceDays(r.Interval), lo.AddDate(0, 0, -dateTol), hi.AddDate(0, 0, dateTol))
-	for _, o := range occ {
-		for _, d := range dates {
-			if diff := dayNum(o) - dayNum(d); diff >= -dateTol && diff <= dateTol {
-				return true
+		for j, e := range exacts {
+			if (e.name != "" && namesMatch(e.name, r.Counterparty)) || (e.ref != "" && namesMatch(e.ref, r.Counterparty)) {
+				pairs = append(pairs, pair{i, j, 0})
+			} else if dist, ok := dateMatch(r, e); ok {
+				pairs = append(pairs, pair{i, j, 1 + dist})
 			}
 		}
 	}
-	return false
+	sort.SliceStable(pairs, func(a, b int) bool { return pairs[a].score < pairs[b].score })
+	usedE, merged := map[int]bool{}, map[int]bool{}
+	for _, p := range pairs {
+		if !merged[p.r] && !usedE[p.e] {
+			merged[p.r], usedE[p.e] = true, true
+		}
+	}
+	return merged
+}
+
+// dateMatch says whether a stream and an entry agree on amount and schedule
+// without a name, and how many days apart the closest dates are.
+func dateMatch(r Recurring, e exact) (int, bool) {
+	a := e.amount
+	if a.Currency != r.Typical.Currency || (a.MinorUnits != r.Typical.MinorUnits && a.MinorUnits != r.Last.MinorUnits) {
+		return 0, false
+	}
+	days := cadenceDays(r.Interval)
+	last := ukDay(r.LastDate)
+	best, ok := 0, false
+	for _, d := range e.dates {
+		d = ukDay(d)
+		if r.LastDate.IsZero() || (days > 0 && last.Weekday() != d.Weekday()) || (days == 0 && last.Day() != d.Day()) {
+			continue
+		}
+		lo, hi := d.AddDate(0, 0, -3*dateTol), d.AddDate(0, 0, 3*dateTol)
+		for _, o := range projectFrom(ukDay(r.NextExpected), cadenceMonths(r.Interval), days, lo, hi) {
+			diff := absInt(dayNum(o) - dayNum(d))
+			if diff <= dateTol && (!ok || diff < best) {
+				best, ok = diff, true
+			}
+		}
+	}
+	return best, ok
 }

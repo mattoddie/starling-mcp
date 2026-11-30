@@ -54,3 +54,32 @@ func TestReconstructBalance(t *testing.T) {
 		t.Errorf("lowest day of month = %d", h.LowestDayOfMonth)
 	}
 }
+
+func TestReconstructBalanceSettlementDayAndAfterTo(t *testing.T) {
+	d := func(n int) time.Time { return ukd(2026, 12, n) }
+	// Spent on the 2nd, settled on the 4th: the cleared balance falls on the 4th.
+	late := settledTxn(d(2), "OUT", 1000)
+	late.SettlementTime = d(4).Add(10 * time.Hour)
+	// Settled after the range: undone before the range's last day.
+	after := settledTxn(d(8), "IN", 3000)
+	h := ReconstructBalance(gbp(20000), []ledger.Txn{late, after}, d(1), d(6))
+	want := []int64{17000 + 1000, 17000 + 1000, 17000 + 1000, 17000, 17000, 17000}
+	for i, w := range want {
+		if h.Days[i].Balance != gbp(w) {
+			t.Errorf("day %d = %v, want %d", i+1, h.Days[i].Balance, w)
+		}
+	}
+}
+
+func TestReconstructBalanceInternalLegOnce(t *testing.T) {
+	d := ukd(2026, 12, 3)
+	leg := settledTxn(d, "OUT", 5000)
+	leg.Class = ledger.Internal
+	// The same money's other leg is in the space's feed and must not be counted again.
+	spaceLeg := settledTxn(d, "IN", 5000)
+	spaceLeg.Class, spaceLeg.Space = ledger.Internal, "Holiday"
+	h := ReconstructBalance(gbp(10000), []ledger.Txn{leg, spaceLeg}, ukd(2026, 12, 2), d)
+	if h.Days[0].Balance != gbp(15000) || h.Days[1].Balance != gbp(10000) {
+		t.Errorf("days = %+v", h.Days)
+	}
+}
