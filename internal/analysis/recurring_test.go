@@ -78,7 +78,11 @@ func TestSynthRecall(t *testing.T) {
 					if tr.Ended == (r.Status == "stopped") {
 						stopOK++
 					} else {
-						t.Logf("%s/%d %s: %q status %s, ended %v", p, seed, dir, r.Counterparty, r.Status, tr.Ended)
+						t.Errorf("%s/%d %s: %q status %s, ended %v", p, seed, dir, r.Counterparty, r.Status, tr.Ended)
+					}
+					// The stream is the right payments, not just the right name.
+					if d := r.Count - len(tr.UIDs); d < -2 || d > 2 {
+						t.Errorf("%s/%d %s: %q has %d payments, truth %d", p, seed, dir, r.Counterparty, r.Count, len(tr.UIDs))
 					}
 				}
 				for k, tr := range want {
@@ -257,5 +261,160 @@ func TestDecoysAndIgnored(t *testing.T) {
 	}
 	if rs := FindRecurring(txns, time.Date(2026, 4, 1, 0, 0, 0, 0, london), "out"); len(rs) != 0 {
 		t.Errorf("decoys reported: %+v", rs)
+	}
+}
+
+func card(name string, d time.Time, amt int64) ledger.Txn {
+	c := dd(name, d, amt)
+	c.Source = "MASTER_CARD"
+	return c
+}
+
+// monthly returns n dates on day of the month, starting in the given month.
+func monthly(y int, m time.Month, day, n int) []time.Time {
+	var out []time.Time
+	for i := 0; i < n; i++ {
+		out = append(out, time.Date(y, m+time.Month(i), day, 0, 0, 0, 0, london))
+	}
+	return out
+}
+
+func TestWeeklyStopsAfterTwoMisses(t *testing.T) {
+	var txns []ledger.Txn
+	d := time.Date(2026, 1, 1, 0, 0, 0, 0, london) // a Thursday
+	for i := 0; i < 20; i++ {
+		txns = append(txns, card("VEG BOX", d.AddDate(0, 0, 7*i), 1850))
+	}
+	// The last payment is on 14 May; 21 May and 28 May are the next two.
+	for _, c := range []struct {
+		now  time.Time
+		want string
+	}{
+		{time.Date(2026, 5, 24, 12, 0, 0, 0, london), "active"},  // one missed week
+		{time.Date(2026, 5, 31, 12, 0, 0, 0, london), "stopped"}, // two missed weeks
+	} {
+		rs := FindRecurring(txns, c.now, "out")
+		if len(rs) != 1 || rs[0].Interval != "weekly" || rs[0].Status != c.want {
+			t.Errorf("now %s: %+v, want one weekly stream %s", c.now.Format("2006-01-02"), rs, c.want)
+		}
+	}
+}
+
+// fx is a card payment priced in a foreign currency.
+func fx(name string, d time.Time, gbp int64, cur string, price int64) ledger.Txn {
+	c := card(name, d, gbp)
+	c.SourceAmount = mny(cur, price)
+	return c
+}
+
+// TestRealWorldCases covers situations the synthetic histories do not have.
+func TestRealWorldCases(t *testing.T) {
+	type want struct {
+		counterparty, interval string
+		count                  int
+		typical                starling.Money
+		changes                []PriceChange // compared on From, To and the date
+	}
+	day := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, london) }
+	now := day(2026, 12, 1)
+	cases := []struct {
+		name string
+		txns func() []ledger.Txn
+		now  time.Time
+		want []want
+	}{
+		{"subscription plus ad-hoc purchases at the same merchant", func() (ts []ledger.Txn) {
+			for _, d := range monthly(2025, 12, 5, 12) {
+				ts = append(ts, card("SHOPMART", d, 899))
+			}
+			for i, a := range []int64{2350, 949, 4500, 1230, 799, 6720, 1899, 3150} {
+				ts = append(ts, card("SHOPMART", day(2025, 12, 9).AddDate(0, 0, 41*i), a))
+			}
+			return ts
+		}, now, []want{{"SHOPMART", "monthly", 12, mny("GBP", 899), nil}}},
+
+		{"two subscriptions at one merchant at different prices", func() (ts []ledger.Txn) {
+			for _, d := range monthly(2025, 12, 3, 12) {
+				ts = append(ts, card("APPSTORE", d, 299), card("APPSTORE", d.AddDate(0, 0, 14), 1099))
+			}
+			return ts
+		}, now, []want{{"APPSTORE", "monthly", 12, mny("GBP", 1099), nil}, {"APPSTORE", "monthly", 12, mny("GBP", 299), nil}}},
+
+		{"annual charge at a busy merchant", func() []ledger.Txn {
+			ts := []ledger.Txn{card("BOOKSHOP", day(2025, 3, 10), 9500), card("BOOKSHOP", day(2026, 3, 12), 9500)}
+			for i, a := range []int64{1299, 2350, 799, 4500, 1650, 2999, 650, 3400} {
+				ts = append(ts, card("BOOKSHOP", day(2025, 2, 3).AddDate(0, 0, 53*i), a))
+			}
+			return ts
+		}, day(2026, 6, 1), []want{{"BOOKSHOP", "annual", 2, mny("GBP", 9500), nil}}},
+
+		{"annual renewal 25% dearer", func() []ledger.Txn {
+			return []ledger.Txn{dd("HOMESHIELD INSURANCE", day(2025, 4, 1), 40000), dd("HOMESHIELD INSURANCE", day(2026, 4, 1), 50000)}
+		}, day(2026, 6, 1), []want{{"HOMESHIELD INSURANCE", "annual", 2, mny("GBP", 50000),
+			[]PriceChange{{Date: day(2026, 4, 1), From: mny("GBP", 40000), To: mny("GBP", 50000)}}}}},
+
+		{"foreign currency subscription with exchange rate drift", func() (ts []ledger.Txn) {
+			for i, d := range monthly(2025, 12, 8, 12) {
+				gbp := int64(math.Round(1600 * math.Pow(0.988, float64(i)))) // the pound strengthens 1.2% a month
+				price := int64(1000)
+				if i >= 6 {
+					price = 1200
+				}
+				ts = append(ts, fx("CODETOOLS INC", d, gbp, "USD", 2000), fx("DESIGNAPP INC", d.AddDate(0, 0, 10), gbp*price/2000, "USD", price))
+			}
+			return ts
+		}, now, []want{{"CODETOOLS INC", "monthly", 12, mny("GBP", 1497), nil}, // the median sterling amount
+			{"DESIGNAPP INC", "monthly", 12, mny("GBP", 866),
+				[]PriceChange{{Date: day(2026, 6, 18), From: mny("USD", 1000), To: mny("USD", 1200)}}}}},
+
+		{"introductory price for three months", func() (ts []ledger.Txn) {
+			for i, d := range monthly(2025, 12, 20, 12) {
+				ts = append(ts, card("STREAMCO", d, map[bool]int64{true: 100, false: 999}[i < 3]))
+			}
+			return ts
+		}, now, []want{{"STREAMCO", "monthly", 12, mny("GBP", 999),
+			[]PriceChange{{Date: day(2026, 3, 20), From: mny("GBP", 100), To: mny("GBP", 999)}}}}},
+
+		{"part-month first payment", func() []ledger.Txn {
+			ts := []ledger.Txn{card("CORNER CAFE", day(2025, 3, 1), 350), card("GYMCO", day(2025, 6, 18), 1270)}
+			for _, d := range monthly(2025, 7, 18, 11) {
+				ts = append(ts, card("GYMCO", d, 3200))
+			}
+			return ts
+		}, day(2026, 6, 1), []want{{"GYMCO", "monthly", 12, mny("GBP", 3200), nil}}},
+
+		{"stream moving from one account to another", func() (ts []ledger.Txn) {
+			for i, d := range monthly(2025, 12, 14, 12) {
+				x := dd("WATERCO", d, 4210)
+				x.Account = map[bool]string{true: "account-a", false: "account-b"}[i < 6]
+				ts = append(ts, x)
+			}
+			return ts
+		}, now, []want{{"WATERCO", "monthly", 12, mny("GBP", 4210), nil}}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			rs := FindRecurring(c.txns(), c.now, "out")
+			if len(rs) != len(c.want) {
+				t.Fatalf("got %d streams, want %d: %+v", len(rs), len(c.want), rs)
+			}
+			for i, w := range c.want {
+				r := rs[i]
+				if r.Counterparty != w.counterparty || r.Interval != w.interval || r.Count != w.count || r.Typical != w.typical || len(r.PriceChanges) != len(w.changes) {
+					t.Errorf("stream %d: %s %s, %d payments, typical %v, changes %+v (%s); want %s %s, %d, %v, %d changes",
+						i, r.Counterparty, r.Interval, r.Count, r.Typical, r.PriceChanges, r.Evidence, w.counterparty, w.interval, w.count, w.typical, len(w.changes))
+					continue
+				}
+				for j, pc := range w.changes {
+					got := r.PriceChanges[j]
+					if !sameDay(got.Date, pc.Date) || got.From != pc.From || got.To != pc.To {
+						t.Errorf("stream %d change %d: %+v, want %+v", i, j, got, pc)
+					}
+				}
+				if w.interval == "annual" && r.Confidence != "low" {
+					t.Errorf("annual pair confidence %s, want low", r.Confidence)
+				}
+			}
+		})
 	}
 }
