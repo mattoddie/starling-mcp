@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -19,15 +20,52 @@ var Toolsets = []string{"accounts", "transactions", "insights", "bills", "spaces
 // OptInToolsets are left out of "all" (and so of the default) and must be listed
 // by name. The raw tool sends any GET path, reaching data the curated tools
 // don't expose, so it is never enabled without being asked for.
-var OptInToolsets = map[string]bool{"raw": true}
+var OptInToolsets = []string{"raw"}
 
-// Starling holds the API settings. Task-specific settings (holders, own accounts and so on) are added with the client.
+// DefaultHolder is the holder name for STARLING_ACCESS_TOKEN.
+const DefaultHolder = "default"
+
+// Holder is one account holder's personal access token.
+type Holder struct {
+	Name string
+	// Token is the personal access token. Never log or return it.
+	Token string
+}
+
+// AccountMatch identifies an account by display name, or by sort code and
+// account number (digits only, no dashes). Exactly one form is set.
+type AccountMatch struct {
+	Name          string
+	SortCode      string
+	AccountNumber string
+}
+
+// MonthDay is a day of the year without a year, e.g. a financial year end.
+type MonthDay struct {
+	Month time.Month
+	Day   int
+}
+
+// IsZero reports whether the date is unset.
+func (m MonthDay) IsZero() bool { return m.Month == 0 }
+
+// Starling holds the API settings.
 type Starling struct {
-	// AccessToken is the personal access token. Never log or return it.
-	AccessToken string
+	// Holders are the access tokens: default first, then the others sorted by name.
+	Holders []Holder
 	// APIURL is the API base URL without a trailing slash, e.g. https://api.starlingbank.com.
 	APIURL  string
 	Timeout time.Duration
+	// ShowIdentifiers includes sort codes and account numbers in output (STARLING_SHOW_IDENTIFIERS).
+	ShowIdentifiers bool
+	// OwnAccounts are accounts that belong to the user, so transfers to them aren't spending (STARLING_OWN_ACCOUNTS).
+	OwnAccounts []AccountMatch
+	// CompanyAccounts are the user's company's accounts (STARLING_COMPANY_ACCOUNTS).
+	CompanyAccounts []AccountMatch
+	// YearEnd is the tax year end (STARLING_YEAR_END, MM-DD); zero when unset.
+	YearEnd MonthDay
+	// CacheTTL is how long API responses are cached (STARLING_CACHE_SECONDS).
+	CacheTTL time.Duration
 }
 
 // Tools controls which tools are registered.
@@ -71,12 +109,41 @@ type Config struct {
 	HTTP      HTTP
 }
 
-// Env looks up a variable; os.LookupEnv in production, a map in tests.
-type Env func(string) (string, bool)
+// Env looks up variables and lists their names (the latter finds the
+// STARLING_ACCESS_TOKEN_<NAME> holders). OSEnv in production, MapEnv in tests.
+type Env struct {
+	Lookup func(string) (string, bool)
+	Names  func() []string
+}
+
+// OSEnv reads the process environment.
+func OSEnv() Env {
+	return Env{
+		Lookup: os.LookupEnv,
+		Names: func() []string {
+			var names []string
+			for _, kv := range os.Environ() {
+				if k, _, ok := strings.Cut(kv, "="); ok {
+					names = append(names, k)
+				}
+			}
+			return names
+		},
+	}
+}
 
 // MapEnv adapts a map for tests.
 func MapEnv(m map[string]string) Env {
-	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
+	return Env{
+		Lookup: func(k string) (string, bool) { v, ok := m[k]; return v, ok },
+		Names: func() []string {
+			names := make([]string, 0, len(m))
+			for k := range m {
+				names = append(names, k)
+			}
+			return names
+		},
+	}
 }
 
 // placeholder matches a ${user_config.<key>} reference that an MCP Bundle host
@@ -87,7 +154,7 @@ var placeholder = regexp.MustCompile(`^\$\{user_config\.[^}]*\}$`)
 // lookup returns a trimmed variable, or "" when it is unset, blank or an
 // unsubstituted bundle placeholder.
 func lookup(env Env, name string) string {
-	v, _ := env(name)
+	v, _ := env.Lookup(name)
 	v = strings.TrimSpace(v)
 	if placeholder.MatchString(v) {
 		return ""
@@ -130,6 +197,80 @@ func positiveInt(name, v string, fallback int) (int, error) {
 		return 0, fmt.Errorf("%s must be a positive integer, got %q", name, v)
 	}
 	return n, nil
+}
+
+func parseYearEnd(v string) (MonthDay, error) {
+	if v == "" {
+		return MonthDay{}, nil
+	}
+	// 2000 is a leap year, so 02-29 is accepted.
+	t, err := time.Parse("01-02 2006", v+" 2000")
+	if err != nil || len(v) != 5 {
+		return MonthDay{}, fmt.Errorf("STARLING_YEAR_END must be a date as MM-DD, such as 04-05, got %q", v)
+	}
+	return MonthDay{t.Month(), t.Day()}, nil
+}
+
+var sortCodeAccount = regexp.MustCompile(`^(\d{2})-?(\d{2})-?(\d{2})\s*/\s*(\d{8})$`)
+
+// parseAccountMatches reads a comma-separated list of account names and
+// "sort code / account number" pairs.
+func parseAccountMatches(v string) []AccountMatch {
+	var out []AccountMatch
+	for _, entry := range strings.Split(v, ",") {
+		entry = strings.TrimSpace(entry)
+		switch m := sortCodeAccount.FindStringSubmatch(entry); {
+		case entry == "":
+		case m != nil:
+			out = append(out, AccountMatch{SortCode: m[1] + m[2] + m[3], AccountNumber: m[4]})
+		default:
+			out = append(out, AccountMatch{Name: entry})
+		}
+	}
+	return out
+}
+
+const holderPrefix = "STARLING_ACCESS_TOKEN_"
+
+var holderName = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
+
+// loadHolders collects STARLING_ACCESS_TOKEN (holder "default") and every
+// STARLING_ACCESS_TOKEN_<NAME> (or its _FILE form).
+func loadHolders(env Env, get func(string) string) ([]Holder, error) {
+	var holders []Holder
+	if tok := get("STARLING_ACCESS_TOKEN"); tok != "" {
+		holders = append(holders, Holder{DefaultHolder, tok})
+	}
+	envNames := map[string]string{} // holder name -> variable name without _FILE
+	for _, k := range env.Names() {
+		rest, ok := strings.CutPrefix(k, holderPrefix)
+		if !ok || rest == "FILE" {
+			continue
+		}
+		base := k
+		if r, ok := strings.CutSuffix(rest, "_FILE"); ok {
+			rest, base = r, holderPrefix+r
+		}
+		name := strings.ToLower(rest)
+		if !holderName.MatchString(name) {
+			return nil, fmt.Errorf("%s: the holder name %q must be 1 to 32 letters, digits or underscores", k, rest)
+		}
+		if name == DefaultHolder {
+			return nil, fmt.Errorf("%s: the holder name %q is reserved for STARLING_ACCESS_TOKEN", k, DefaultHolder)
+		}
+		if prev, dup := envNames[name]; dup && prev != base {
+			return nil, fmt.Errorf("%s and %s name the same holder %q", prev, base, name)
+		}
+		envNames[name] = base
+	}
+	var named []Holder
+	for name, base := range envNames {
+		if tok := get(base); tok != "" {
+			named = append(named, Holder{name, tok})
+		}
+	}
+	sort.Slice(named, func(i, j int) bool { return named[i].Name < named[j].Name })
+	return append(holders, named...), nil
 }
 
 func checkURL(name, v string) (string, error) {
@@ -188,7 +329,7 @@ func Load(env Env) (*Config, error) {
 		case name == "":
 		case name == "all":
 			for _, ts := range Toolsets {
-				if !OptInToolsets[ts] {
+				if !contains(OptInToolsets, ts) {
 					t.Toolsets[ts] = true
 				}
 			}
@@ -205,11 +346,13 @@ func Load(env Env) (*Config, error) {
 	}
 
 	o := &cfg.Starling
-	o.AccessToken = get("STARLING_ACCESS_TOKEN")
+	if o.Holders, err = loadHolders(env, get); err != nil {
+		return nil, err
+	}
 	if firstErr != nil {
 		return nil, firstErr
 	}
-	if o.AccessToken == "" {
+	if len(o.Holders) == 0 {
 		return nil, fmt.Errorf("STARLING_ACCESS_TOKEN is required: create a personal access token at https://developer.starlingbank.com/personal/list")
 	}
 	if o.APIURL, err = checkURL("STARLING_API_URL", or(get("STARLING_API_URL"), "https://api.starlingbank.com")); err != nil {
@@ -220,6 +363,19 @@ func Load(env Env) (*Config, error) {
 		return nil, err
 	}
 	o.Timeout = time.Duration(ms) * time.Millisecond
+	if o.ShowIdentifiers, err = boolValue("STARLING_SHOW_IDENTIFIERS", get("STARLING_SHOW_IDENTIFIERS"), false); err != nil {
+		return nil, err
+	}
+	o.OwnAccounts = parseAccountMatches(get("STARLING_OWN_ACCOUNTS"))
+	o.CompanyAccounts = parseAccountMatches(get("STARLING_COMPANY_ACCOUNTS"))
+	if o.YearEnd, err = parseYearEnd(get("STARLING_YEAR_END")); err != nil {
+		return nil, err
+	}
+	secs, err := positiveInt("STARLING_CACHE_SECONDS", get("STARLING_CACHE_SECONDS"), 300)
+	if err != nil {
+		return nil, err
+	}
+	o.CacheTTL = time.Duration(secs) * time.Second
 
 	h := &cfg.HTTP
 	h.Host = or(get("MCP_HTTP_HOST"), "127.0.0.1")

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ func TestDefaults(t *testing.T) {
 	if o.APIURL != "https://api.starlingbank.com" {
 		t.Errorf("URL: %s", o.APIURL)
 	}
-	if o.Timeout != 30*time.Second || o.AccessToken != key {
+	if o.Timeout != 30*time.Second || len(o.Holders) != 1 || o.Holders[0] != (Holder{"default", key}) {
 		t.Errorf("starling: %+v", o)
 	}
 	if len(cfg.Tools.Toolsets) != len(Toolsets)-len(OptInToolsets) || cfg.Tools.Toolsets["raw"] {
@@ -126,8 +127,8 @@ func TestToolsetsAndSecretsFromFiles(t *testing.T) {
 	if len(cfg.Tools.Toolsets) != 2 || !cfg.Tools.Toolsets["bills"] || !cfg.Tools.Toolsets["spaces"] {
 		t.Errorf("toolsets: %v", cfg.Tools.Toolsets)
 	}
-	if cfg.Starling.AccessToken != key {
-		t.Errorf("key from file: %q", cfg.Starling.AccessToken)
+	if cfg.Starling.Holders[0].Token != key {
+		t.Errorf("key from file: %q", cfg.Starling.Holders[0].Token)
 	}
 	if strings.Join(cfg.HTTP.AllowedHosts, ",") != "mcp.example.com,localhost:8080" {
 		t.Errorf("allowed hosts: %v", cfg.HTTP.AllowedHosts)
@@ -232,7 +233,7 @@ func TestBundlePlaceholdersAreUnset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Tools.AuditLog != "" || len(cfg.Tools.Toolsets) != len(Toolsets)-len(OptInToolsets) || cfg.Starling.Timeout != 30*time.Second || cfg.Starling.AccessToken != key {
+	if cfg.Tools.AuditLog != "" || len(cfg.Tools.Toolsets) != len(Toolsets)-len(OptInToolsets) || cfg.Starling.Timeout != 30*time.Second || cfg.Starling.Holders[0].Token != key {
 		t.Errorf("placeholders were used as values: %+v", cfg.Tools)
 	}
 	m["STARLING_ACCESS_TOKEN"] = "${user_config.access_token}"
@@ -270,5 +271,120 @@ func TestAuditLog(t *testing.T) {
 	}
 	if _, err := load(dir); err == nil {
 		t.Error("a directory was accepted")
+	}
+}
+
+func TestLoadHolders(t *testing.T) {
+	cfg, err := Load(MapEnv(map[string]string{
+		"STARLING_ACCESS_TOKEN_BUSINESS": "b-token",
+		"STARLING_ACCESS_TOKEN":          "a-token",
+		"STARLING_ACCESS_TOKEN_AAA":      "c-token",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Holder{{"default", "a-token"}, {"aaa", "c-token"}, {"business", "b-token"}}
+	if !reflect.DeepEqual(cfg.Starling.Holders, want) {
+		t.Errorf("holders: %+v, want %+v", cfg.Starling.Holders, want)
+	}
+}
+
+func TestLoadHoldersFromFileAndOnlyNamed(t *testing.T) {
+	secret := filepath.Join(t.TempDir(), "biz")
+	if err := os.WriteFile(secret, []byte("b-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(MapEnv(map[string]string{"STARLING_ACCESS_TOKEN_BUSINESS_FILE": secret}))
+	if err != nil || !reflect.DeepEqual(cfg.Starling.Holders, []Holder{{"business", "b-token"}}) {
+		t.Errorf("%+v %v", cfg, err)
+	}
+}
+
+func TestHolderNameRules(t *testing.T) {
+	for env, want := range map[string]string{
+		"STARLING_ACCESS_TOKEN_BAD-NAME":                   "holder name",
+		"STARLING_ACCESS_TOKEN_" + strings.Repeat("X", 33): "holder name",
+		"STARLING_ACCESS_TOKEN_DEFAULT":                    "reserved",
+	} {
+		k, _, _ := strings.Cut(env, "=")
+		_, err := Load(MapEnv(map[string]string{"STARLING_ACCESS_TOKEN": key, k: "x"}))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", env, err, want)
+		}
+	}
+}
+
+func TestLoadRequiresToken(t *testing.T) {
+	_, err := Load(MapEnv(map[string]string{}))
+	if err == nil || !strings.Contains(err.Error(), "STARLING_ACCESS_TOKEN") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestAccountMatches(t *testing.T) {
+	cfg, err := Load(MapEnv(map[string]string{
+		"STARLING_ACCESS_TOKEN":     key,
+		"STARLING_OWN_ACCOUNTS":     "M Oddie Ltd, 04-00-04/12345678 , ISA",
+		"STARLING_COMPANY_ACCOUNTS": "04 00 04 / 1234",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []AccountMatch{{Name: "M Oddie Ltd"}, {SortCode: "040004", AccountNumber: "12345678"}, {Name: "ISA"}}
+	if !reflect.DeepEqual(cfg.Starling.OwnAccounts, want) {
+		t.Errorf("own: %+v", cfg.Starling.OwnAccounts)
+	}
+	// Not a sort code/account number, so it is a name.
+	if len(cfg.Starling.CompanyAccounts) != 1 || cfg.Starling.CompanyAccounts[0].Name != "04 00 04 / 1234" {
+		t.Errorf("company: %+v", cfg.Starling.CompanyAccounts)
+	}
+	cfg, _ = Load(MapEnv(map[string]string{"STARLING_ACCESS_TOKEN": key, "STARLING_OWN_ACCOUNTS": "123456 / 87654321"}))
+	if got := cfg.Starling.OwnAccounts; len(got) != 1 || got[0].SortCode != "123456" || got[0].AccountNumber != "87654321" {
+		t.Errorf("undashed: %+v", got)
+	}
+}
+
+func TestYearEnd(t *testing.T) {
+	cfg, err := Load(MapEnv(map[string]string{"STARLING_ACCESS_TOKEN": key, "STARLING_YEAR_END": "03-31"}))
+	if err != nil || cfg.Starling.YearEnd != (MonthDay{3, 31}) {
+		t.Errorf("%+v %v", cfg.Starling.YearEnd, err)
+	}
+	cfg, _ = Load(MapEnv(map[string]string{"STARLING_ACCESS_TOKEN": key}))
+	if !cfg.Starling.YearEnd.IsZero() {
+		t.Errorf("unset: %+v", cfg.Starling.YearEnd)
+	}
+	for _, v := range []string{"02-30", "13-01", "3-31", "garbage"} {
+		_, err := Load(MapEnv(map[string]string{"STARLING_ACCESS_TOKEN": key, "STARLING_YEAR_END": v}))
+		if err == nil || !strings.Contains(err.Error(), "STARLING_YEAR_END") {
+			t.Errorf("%q: %v", v, err)
+		}
+	}
+}
+
+func TestAPIURLRules(t *testing.T) {
+	for url, ok := range map[string]bool{
+		"http://example.com":        false,
+		"http://127.0.0.1:9000":     true,
+		"https://u:p@example.com":   false,
+		"https://api.example.com/x": true,
+	} {
+		_, err := Load(MapEnv(map[string]string{"STARLING_ACCESS_TOKEN": key, "STARLING_API_URL": url}))
+		if (err == nil) != ok {
+			t.Errorf("%s: %v", url, err)
+		}
+	}
+}
+
+func TestIdentifiersAndCache(t *testing.T) {
+	cfg, err := Load(MapEnv(map[string]string{"STARLING_ACCESS_TOKEN": key}))
+	if err != nil || cfg.Starling.ShowIdentifiers || cfg.Starling.CacheTTL != 300*time.Second {
+		t.Errorf("defaults: %+v %v", cfg.Starling, err)
+	}
+	cfg, err = Load(MapEnv(map[string]string{"STARLING_ACCESS_TOKEN": key, "STARLING_SHOW_IDENTIFIERS": "true", "STARLING_CACHE_SECONDS": "60"}))
+	if err != nil || !cfg.Starling.ShowIdentifiers || cfg.Starling.CacheTTL != time.Minute {
+		t.Errorf("set: %+v %v", cfg.Starling, err)
+	}
+	if _, err := Load(MapEnv(map[string]string{"STARLING_ACCESS_TOKEN": key, "STARLING_CACHE_SECONDS": "0"})); err == nil {
+		t.Error("zero cache accepted")
 	}
 }

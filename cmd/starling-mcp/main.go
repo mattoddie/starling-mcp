@@ -61,7 +61,7 @@ Configuration is by environment variable; see https://starling-mcp.mattoddie.dev
 `
 
 func serve() error {
-	cfg, err := config.Load(os.LookupEnv)
+	cfg, err := config.Load(config.OSEnv())
 	if err != nil {
 		return err
 	}
@@ -95,7 +95,7 @@ func serve() error {
 }
 
 func healthcheck() error {
-	url, err := config.HealthcheckURL(os.LookupEnv)
+	url, err := config.HealthcheckURL(config.OSEnv())
 	if err != nil || url == "" {
 		return err
 	}
