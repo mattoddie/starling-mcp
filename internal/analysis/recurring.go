@@ -95,11 +95,26 @@ type payment struct {
 // periods after the earliest transaction in txns) and within the last year.
 // Ignored transactions and refunds never count.
 func FindRecurring(txns []ledger.Txn, now time.Time, direction string) []Recurring {
+	found := findRecurring(txns, now, direction)
+	out := make([]Recurring, len(found))
+	for i, f := range found {
+		out[i] = f.Recurring
+	}
+	return out
+}
+
+// foundStream is a described stream with the payments it was made from.
+type foundStream struct {
+	Recurring
+	ps []payment
+}
+
+func findRecurring(txns []ledger.Txn, now time.Time, direction string) []foundStream {
 	dir := strings.ToUpper(direction)
 	if dir == "" {
 		dir = "OUT"
 	}
-	out := []Recurring{}
+	out := []foundStream{}
 	start := math.MaxInt
 	groups := map[string][]payment{}
 	var keys []string
@@ -128,7 +143,7 @@ func FindRecurring(txns []ledger.Txn, now time.Time, direction string) []Recurri
 		g := groups[k]
 		sort.SliceStable(g, func(i, j int) bool { return g[i].day < g[j].day })
 		for _, s := range streamsOf(g) {
-			out = append(out, describe(s.ps, s.fit, nowDay, start))
+			out = append(out, foundStream{describe(s.ps, s.fit, nowDay, start), s.ps})
 		}
 	}
 	rank := map[string]int{"active": 0, "new": 0, "stopped": 1}

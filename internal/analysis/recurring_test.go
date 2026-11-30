@@ -198,9 +198,7 @@ func dd(name string, d time.Time, amt int64) ledger.Txn {
 
 // nextWorkingDay moves a weekend or England and Wales bank holiday forward.
 func nextWorkingDay(d time.Time) time.Time {
-	holidays := map[string]bool{"2025-12-25": true, "2025-12-26": true, "2026-01-01": true, "2026-04-03": true, "2026-04-06": true,
-		"2026-05-04": true, "2026-05-25": true, "2026-08-31": true}
-	for d.Weekday() == time.Saturday || d.Weekday() == time.Sunday || holidays[d.Format("2006-01-02")] {
+	for !isWorkingDay(d) {
 		d = d.AddDate(0, 0, 1)
 	}
 	return d
