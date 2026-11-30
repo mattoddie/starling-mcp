@@ -38,12 +38,12 @@ const lastDay = new Date(Date.UTC(built.getUTCFullYear(), built.getUTCMonth() + 
 const period = `1 to ${lastDay} ${built.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" })}`;
 const opening = 1420.55;
 const examples = [
-  { day: 3, q: "Where did my money go last month, and how does that compare with the month before?", a: "Eating out is up on the month before. Mostly Fridays.", tools: ["spending_summary"], out: 38.2 },
-  { day: 8, q: "What subscriptions am I paying? Has anything gone up in price?", a: "Two crept up, and one you'd forgotten about. Cancelled.", tools: ["find_recurring"], in: 11.99 },
+  { day: 3, q: "Where did my money go last month, and how does that compare with the month before?", a: "Eating out is up on the month before. Mostly Fridays, mostly after nine.", tools: ["spending_summary"], out: 38.2 },
+  { day: 8, q: "What subscriptions am I paying? Has anything gone up in price?", a: "Two crept up, and one you'd forgotten you had. Cancelled (by you, naturally).", tools: ["find_recurring"], in: 11.99 },
   { day: 14, q: "What's coming out before payday? Will I have enough?", a: "Three bills and the rent before payday. You'll be fine. Just.", tools: ["upcoming_payments", "income"], out: 868 },
-  { day: 18, q: "Anything odd on my account this month? Charged twice anywhere?", a: "The same coffee, twice, forty seconds apart.", tools: ["find_unusual"], in: 3.4 },
+  { day: 18, q: "Anything odd on my account this month? Charged twice anywhere?", a: "The same flat white, twice, forty seconds apart. Good, but not that good.", tools: ["find_unusual"], in: 3.4 },
   { day: 22, q: "What salary and dividends have I taken this tax year?", a: "Salary and dividends, split by tax year. Your accountant will be thrilled.", tools: ["owner_pay"] },
-  { day: 27, q: "How low did my balance get over the last three months?", a: "Forty-one pounds and change, one Tuesday in August. Never again.", tools: ["balance_history"] },
+  { day: 27, q: "How low did my balance get over the last three months?", a: "Forty-one pounds and change, one Tuesday in August. “Never again,” you said.", tools: ["balance_history"] },
 ];
 const gbp = (v: number) => v.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 let running = opening;
@@ -61,27 +61,27 @@ const alwaysOn = totals.read - rawTools;
 const features = [
   {
     title: "Analysis, not raw feeds",
-    text: "Starling's in-app insights aren't in its public API, so starling-mcp does the sums itself: totals by category and merchant, comparisons, recurring payments and price rises, income and paydays.",
+    text: "Starling's in-app insights aren't in its public API, so starling-mcp does the sums itself: totals by category and merchant, comparisons, recurring payments and price rises, income and paydays. You bring the questions; it brings the arithmetic.",
   },
   {
     title: "Totals you can check",
-    text: "Every result says what it left out and how much: moves between your own accounts, owner pay, pending items. The model never adds up hundreds of rows by hand.",
+    text: "Every result says what it left out and how much: moves between your own accounts, owner pay, pending items. The model never adds up hundreds of rows by hand, and nor should you.",
   },
   {
     title: "Owner pay done right",
-    text: "A director's salary or dividends are owner pay on both the company and the personal side, not spending and not an internal move. Your other accounts are recognised too.",
+    text: "A director's salary or dividends are owner pay on both the company and the personal side, not spending and not an internal move. Your other accounts are recognised too, so shuffling money between them never looks like a spending spree.",
   },
   {
     title: "Your token, your scopes",
-    text: "Create a personal access token with only the read scopes. Start-up warns if it can do more, and the token never appears in output or logs.",
+    text: "Create a personal access token with only the read scopes. Start-up warns if it can do more, and the token never appears in output or logs. What happens in the vault stays in the vault.",
   },
   {
     title: "Install it your way",
-    text: "Homebrew on macOS or Linux, a one-click Claude Desktop bundle, or a ~20 MB distroless image for amd64 and arm64 that runs non-root with nothing stored.",
+    text: "Homebrew on macOS or Linux, a one-click Claude Desktop bundle, or a ~20 MB distroless image for amd64 and arm64 that runs non-root with nothing stored. None of them involves queueing at a counter.",
   },
   {
     title: "Tested without real data",
-    text: "Every tool runs against a mock Starling API fed by a synthetic account generator, so changes never need a real account and no bank data is in the repository.",
+    text: "Every tool runs against a mock Starling API fed by a synthetic account generator, so changes never need a real account and no bank data is in the repository. No real accounts were harmed in the making of this server.",
   },
 ];
 
@@ -90,8 +90,8 @@ const frequency: Record<string, string> = {
   business_month_end: "Month end",
   monthly_review: "Monthly",
   payday_check: "Every payday",
-  subscription_audit: "Quarterly, ideally",
-  find_savings: "Whenever",
+  subscription_audit: "Quarterly, ideally. Be honest.",
+  find_savings: "Whenever you're feeling brave",
 };
 
 const coverage = ["Balances & Spaces", "Transactions & CSV export", "Spending by category or merchant", "Subscriptions & price rises", "Income & paydays", "Upcoming payments", "Direct debits & standing orders", "Director's pay"];
@@ -193,9 +193,9 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
           <p class="kicker">An MCP server for your Starling account</p>
           <h1>Talk to your money.</h1>
           <p class="lede">
-            starling-mcp connects Claude and other AI assistants to your Starling Bank account, so you can ask where the money went,
-            what subscriptions have crept up and what is coming out before payday. It does the analysis itself, and it can look but
-            never touch: no tool can make a payment or move money.
+            starling-mcp connects Claude and other AI assistants to your Starling Bank account, so you can finally ask where the money
+            went, which subscriptions have been quietly creeping up and what's coming out before payday. It does the sums itself, and it
+            can look but never touch: no tool can make a payment or move money, not even a fiver for the window cleaner.
           </p>
           <div class="cta">
             <a class="btn primary" href="/docs/getting-started/">Get started <span aria-hidden="true">→</span></a>
@@ -222,7 +222,7 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
 
               <div class="vault-cavity" id="vault-cavity">
                 <div class="cavity-boxes" aria-hidden="true"></div>
-                <p class="cavity-note"><span class="cavity-amount">£0.00 moved.</span><span class="cavity-ever">Ever.</span></p>
+                <p class="cavity-note"><span class="cavity-amount">£0.00 moved.</span><span class="cavity-ever">Ever. Honest.</span></p>
               </div>
 
               <span class="hinge hinge-top" aria-hidden="true"></span>
@@ -295,7 +295,7 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
                 </span>
               </button>
             </div>
-            <div class="seal" role="img" aria-label="Seal: read only, cannot move money">
+            <div class="seal" role="img" aria-label="Seal: read only, strictly no touching, £0 moved">
               <svg viewBox="-100 -100 200 200" aria-hidden="true">
                 <defs>
                   <radialGradient id="seal-metal" cx="38%" cy="32%" r="80%">
@@ -316,13 +316,13 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
                 />
                 <circle r="82" fill="none" stroke="#4d3510" stroke-opacity=".6" stroke-width="1.5" />
                 <circle r="44" fill="none" stroke="#4d3510" stroke-opacity=".6" stroke-width="1.5" />
-                <text class="seal-text"><textPath href="#seal-ring" startOffset="0" textLength="380" lengthAdjust="spacing">READ ONLY ✦ CANNOT MOVE MONEY ✦ </textPath></text>
+                <text class="seal-text"><textPath href="#seal-ring" startOffset="0" textLength="380" lengthAdjust="spacing">READ ONLY ✦ STRICTLY NO TOUCHING ✦ </textPath></text>
                 <text class="seal-mid" y="-5">£0</text>
                 <text class="seal-small" y="20">MOVED</text>
               </svg>
             </div>
           </div>
-          <p class="vault-hint" aria-hidden="true">Press the door</p>
+          <p class="vault-hint" aria-hidden="true">Press the door. Go on.</p>
         </div>
       </section>
 
@@ -344,8 +344,8 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
           <p class="kicker">The ledger</p>
           <h2>Your money, in plain English.</h2>
           <p>
-            The assistant picks the right tools, runs them against the Starling API and explains what it found. No exporting CSVs or
-            adding up a statement by hand to find a number.
+            The assistant picks the right tools, runs them against the Starling API and explains what it found. No exporting CSVs, no
+            highlighter pens, no squinting at a statement at midnight.
           </p>
         </header>
 
@@ -414,8 +414,8 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
           <p class="kicker">Safe-deposit boxes</p>
           <h2>{totals.tools} tools across the Starling API.</h2>
           <p>
-            Grouped into {totals.toolsets} toolsets you can switch on and off, so the assistant only sees what you need: all of them
-            read-only.
+            Grouped into {totals.toolsets} toolsets you can switch on and off, so the assistant only sees what you need. All of them
+            read-only: it may peek inside the boxes, but it never takes anything out.
           </p>
         </header>
 
@@ -460,15 +460,16 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
             <div>
               <h2>It can look. It can't touch.</h2>
               <p class="notice-lede">
-                starling-mcp has no payment or transfer tools, and its client only ever sends GET requests. So the assistant can't move
-                money, and can't be talked into it, whatever a web page or a pasted document tells it.
+                Not even a little bit, not even if you ask nicely. starling-mcp has no payment or transfer tools, and its client only
+                ever sends GET requests. So the assistant can't move money, and can't be talked into it, however persuasive a web page
+                or a pasted document thinks it is.
               </p>
               <ul class="checks">
-                <li><strong>Read-only by construction.</strong> No tool can pay, transfer, add a payee or change a card, and a test checks it.</li>
-                <li><strong>A read-only token.</strong> The docs list the exact read scopes to tick, and start-up warns if a token can do more.</li>
-                <li><strong>Identifiers masked.</strong> Account numbers, IBANs and addresses show as <code>••••1234</code> unless you ask to see them.</li>
-                <li><strong>Your token stays secret.</strong> It's never returned or logged, and requests never follow redirects.</li>
-                <li><strong>Bearer-token auth</strong>, a Host allow-list and a read-only, non-root container.</li>
+                <li><strong>Read-only by construction.</strong> No tool can pay, transfer, add a payee or change a card, and a test makes sure it stays that way.</li>
+                <li><strong>Belt and braces: a read-only token.</strong> The docs list the exact read scopes to tick, and start-up warns if a token can do more.</li>
+                <li><strong>Discreet by default.</strong> Account numbers, IBANs and addresses show as <code>••••1234</code> unless you ask to see them. A good clerk never reads them out across the counter.</li>
+                <li><strong>Your token stays in the vault.</strong> It's never returned or logged, and requests never follow redirects.</li>
+                <li><strong>Locks on the locks:</strong> bearer-token auth, a Host allow-list and a read-only, non-root container.</li>
                 <li><strong>Unofficial.</strong> An independent project, not affiliated with or endorsed by Starling Bank.</li>
               </ul>
               <a class="link" href="/docs/security/">Read the security model →</a>
@@ -493,7 +494,7 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
                   </tr>
                   <tr class="never">
                     <th scope="row"><code>never</code></th>
-                    <td><strong>Not possible at all</strong><span>payments · transfers · payees · Space deposits · card controls</span></td>
+                    <td><strong>Not possible, full stop</strong><span>payments · transfers · payees · Space deposits · card controls</span></td>
                     <td><span class="status void">Void</span></td>
                   </tr>
                 </tbody>
@@ -519,7 +520,10 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
         <header class="sec-head">
           <p class="kicker">Terms and conditions</p>
           <h2>The fiddly parts, handled.</h2>
-          <p>Pay on irregular days, bank holidays, pending payments, euro accounts, your own ISA: starling-mcp gets the details right so the answers are.</p>
+          <p>
+            Paydays that dodge bank holidays, pending payments that change their mind, euro accounts, the ISA you forgot you had:
+            starling-mcp sweats the small print so the answers come out right.
+          </p>
         </header>
         <ol class="terms">
           {
@@ -536,7 +540,8 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
           <div class="orders-text">
             <h3>Standing orders for questions</h3>
             <p>
-              <strong>{totals.prompts} guided prompts</strong> turn common jobs into one step. In Claude Code they're slash commands, such as{" "}
+              <strong>{totals.prompts} guided prompts</strong> turn common jobs into one step, and unlike most standing orders, they never
+              take a penny. In Claude Code they're slash commands, such as{" "}
               <code>/mcp__starling__payday_check</code>.
             </p>
           </div>
@@ -565,7 +570,7 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
           <ul class="ticks">{coverage.map((c) => <li>{c}</li>)}</ul>
           <p class="muted">
             Uses your own personal access token with Starling's public developer API, one token per account holder. When a tool
-            doesn't cover something, the opt-in raw tool can send any GET. <a href="/docs/compatibility/">Compatibility →</a>
+            doesn't cover something, the opt-in raw tool can send any GET (and only ever a GET). <a href="/docs/compatibility/">Compatibility →</a>
           </p>
         </div>
         <div class="slip plaque">
@@ -574,7 +579,7 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
           <ul class="ticks">{clients.map((c) => <li>{c}</li>)}</ul>
           <p class="muted">
             Run it once and share it, or let your client start it for each session, from <a href="/docs/deployment/#with-homebrew">Homebrew</a> or with <code>docker run -i</code>. It keeps no state, so run as many as
-            you like.
+            you like: it remembers nothing, unlike your statement.
             On Claude Desktop, install the one-click bundle from the <a href={`${GITHUB}/releases/latest`}>latest release</a>.{" "}
             <a href="/docs/clients/">Client setup →</a>
           </p>
@@ -588,7 +593,7 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
             <p class="kicker">Quick start</p>
             <h2>Up and running in three steps.</h2>
             <p>
-              Run it in Docker as a shared HTTP service, or install the single binary with Homebrew and let your client start it. Either
+              Fewer than opening an account, and no selfie holding your passport. Run it in Docker as a shared HTTP service, or install the single binary with Homebrew and let your client start it. Either
               way, the bill comes to nothing.
             </p>
             <p class="muted">
@@ -655,10 +660,11 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
                 <p class="rc-line rc-total"><span>Total</span><span>£0.00</span></p>
                 <p class="rc-line"><span>Paid by</span><span>curiosity</span></p>
                 <p class="rc-line"><span>Money moved</span><span>none</span></p>
+                <p class="rc-line"><span>Passport selfies</span><span>0</span></p>
                 <hr />
                 <p class="rc-center">Then ask:<br /><em>“Where did my money go last month?”</em></p>
                 <p class="barcode" aria-hidden="true">{barcode.map((w, i) => <span style={`width:${w}px;margin-right:${(i % 4) + 1}px`} />)}</p>
-                <p class="rc-center rc-thanks">Thank you. No money was moved.</p>
+                <p class="rc-center rc-thanks">Thank you. No money was moved.<br />Please retain for your records.</p>
               </div>
             </div>
           </div>
@@ -675,7 +681,10 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
           <path d="M14 112h212M8 118h224" />
         </svg>
         <h2>Ready to talk to your money?</h2>
-        <p>Free, open source and MIT licensed. Contributions and bug reports are welcome.</p>
+        <p>
+          It's been dying to tell you about that subscription. Free, open source and MIT licensed: the cheapest thing you'll add
+          this month. Contributions and bug reports are welcome.
+        </p>
         <div class="cta center">
           <a class="btn primary" href="/docs/getting-started/">Read the docs <span aria-hidden="true">→</span></a>
           <a class="btn ghost" href={`${GITHUB}/blob/main/CONTRIBUTING.md`}>Contribute</a>
@@ -686,10 +695,10 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
     <section class="more-servers" aria-label="More MCP servers">
       <div class="wrap">
         <a class="more-servers-card" href="https://mcp.mattoddie.dev/">
-          <span class="more-servers-icons" aria-hidden="true"><img src="https://proxmox-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /><img src="https://unifi-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /><img src="https://crunch-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /><img src="https://bluelink-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /><img src="https://hive-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /></span>
+          <span class="more-servers-icons" aria-hidden="true"><img src="https://proxmox-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /><img src="https://unifi-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /><img src="https://crunch-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /><img src="https://bluelink-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /><img src="https://octopus-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /><img src="https://hive-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /><img src="https://emby-mcp.mattoddie.dev/favicon.svg" alt="" width="44" height="44" loading="lazy" /></span>
           <span class="more-servers-text">
             <span class="more-servers-title">More MCP servers by Matt Oddie</span>
-            <span class="more-servers-desc">Free, open-source servers that connect your AI assistant to Proxmox VE, UniFi, Crunch Accounting, Hyundai and Kia cars and Hive.</span>
+            <span class="more-servers-desc">Free, open-source servers that connect your AI assistant to Proxmox VE, UniFi, Crunch Accounting, Hyundai and Kia cars, Octopus Energy, Hive heating and Emby media servers.</span>
           </span>
           <span class="more-servers-go">See all servers <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 11 11 3M5 3h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg></span>
         </a>
@@ -708,8 +717,9 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
         </div>
         <p class="legal">
           MIT © Matt Oddie. starling-mcp is an unofficial, independent community project. It is not affiliated with, endorsed by or
-          supported by Starling Bank Limited, and "Starling" and related names are trademarks of their owners. Totals come from your
-          transaction feed and are not financial or tax advice: your statements are the source of truth.
+          supported by Starling Bank Limited, and "Starling" and related names are trademarks of their owners, as are the other product
+          names on this page. Totals come from your transaction feed and are not financial or tax advice: your statements are the
+          source of truth. This page, like the server, has never moved a penny.
         </p>
       </div>
     </footer>
