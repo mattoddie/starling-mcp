@@ -62,11 +62,6 @@ header.header {
   color: var(--sl-color-accent-high);
 }
 
-/* The logo, recast in brass to match the page. */
-.site-title img {
-  filter: grayscale(1) sepia(1) saturate(2.2) brightness(0.9);
-}
-
 .sl-markdown-content h1,
 .sl-markdown-content h2,
 .sl-markdown-content h3,

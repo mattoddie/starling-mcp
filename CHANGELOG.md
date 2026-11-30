@@ -6,6 +6,10 @@ For starling-mcp, the "public API" is the set of tool names, their arguments, th
 
 ## [Unreleased]
 
+### Changed
+
+- A new logo, a brass vault dial, in the README, the docs and the Claude Desktop bundle's icon.
+
 ## [0.1.0] - 2026-11-30
 
 The first release: an unofficial, read-only MCP server for Starling Bank with 19 tools in 6 toolsets (18 enabled by default, plus the opt-in `raw` tool) and 5 prompts. It can never move money: there are no payment or transfer tools and the client only sends `GET` requests.
