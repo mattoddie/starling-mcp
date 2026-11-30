@@ -96,3 +96,24 @@ var irregularClients = []client{
 	{"MARLOW & VANE LLP", 240000, 520000},
 	{"HALCYON RETAIL GROUP", 150000, 480000},
 }
+
+// fixedPrices are the price points of merchants whose prices repeat, so that
+// identical amounts at one merchant are not by themselves a signal.
+var fixedPrices = map[string][]int64{
+	"Bean There Coffee": {285, 320, 395},
+	"Roastwell":         {260, 310, 380},
+	"Cityline Travel":   {180, 240, 360},
+	"Lunchbox Deli":     {650, 795, 895},
+}
+
+var personalTailPrefixes = []string{"Alder", "Bramley", "Calloway", "Dovecote", "Elmstead", "Fairlight", "Garrow", "Heron", "Ivybridge", "Jessop",
+	"Kingsley", "Larchmont", "Marram", "Nethercott", "Ormsby", "Pennine", "Quarry", "Rushmere", "Sedgwick", "Thornley"}
+
+var personalTailTypes = [][2]string{{"Bakery", "GROCERIES"}, {"Butchers", "GROCERIES"}, {"Cafe", "COFFEE"}, {"Bistro", "EATING_OUT"},
+	{"Chippy", "TAKEAWAY"}, {"Hardware", "DIY"}, {"Florist", "GIFTS"}, {"Pharmacy", "MEDICAL"}, {"Barbers", "PERSONAL_CARE"}, {"Garage", "CAR"},
+	{"Newsagent", "GENERAL"}, {"Boutique", "CLOTHES"}, {"Pub", "DRINKS"}, {"Pet Store", "PETS"}, {"Taxis", "TAXI"}, {"Gift Shop", "GIFTS"}}
+
+var businessTailPrefixes = []string{"Alder", "Bramley", "Calloway", "Dovecote", "Elmstead", "Fairlight", "Garrow", "Heron", "Ivybridge", "Jessop"}
+
+var businessTailTypes = [][2]string{{"Print Shop", "OFFICE_AND_POSTAGE_COSTS"}, {"Cafe", "FOOD_AND_DRINK"}, {"Taxis", "TRAVEL"},
+	{"Stationers", "OFFICE_AND_POSTAGE_COSTS"}, {"Electronics", "EQUIPMENT"}, {"Parking", "TRAVEL"}}

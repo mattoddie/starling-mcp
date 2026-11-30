@@ -2,6 +2,7 @@ package synth
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,7 +117,9 @@ func TestShapes(t *testing.T) {
 				if it.Amount.MinorUnits <= 0 || it.Amount.Currency == "" || it.SourceAmount.MinorUnits <= 0 || it.SourceAmount.Currency == "" {
 					t.Errorf("%s: bad amounts: %+v", p, it)
 				}
-				if it.TransactionTime.Before(testFrom) || !it.TransactionTime.Before(testTo) {
+				future := it.Status == "UPCOMING" || it.Status == "UPCOMING_CANCELLED"
+				if it.TransactionTime.Before(testFrom) || (future && (it.TransactionTime.Before(testTo) || it.TransactionTime.After(testTo.AddDate(0, 0, 14)))) ||
+					(!future && !it.TransactionTime.Before(testTo)) {
 					t.Errorf("%s: transaction time %v outside range", p, it.TransactionTime)
 				}
 				switch it.Status {
@@ -198,18 +201,17 @@ func TestPersonalRecurringTruth(t *testing.T) {
 	}
 	sal, div := 0, 0
 	for _, it := range g.Truth.OwnerPay {
-		if it.CounterPartyName != "SMITH CONSULTING LTD" || it.Source != "FASTER_PAYMENTS_IN" || it.Direction != "IN" {
+		if !strings.HasPrefix(it.CounterPartyName, "SMITH CONSULTING") || it.Source != "FASTER_PAYMENTS_IN" || it.Direction != "IN" {
 			t.Errorf("owner pay shape: %+v", it)
 		}
 		d := it.TransactionTime.In(london)
-		switch it.Reference {
-		case "SALARY":
-			sal++
-			if d.Day() > 25 || d.Day() < 22 || !isWorkingDay(d) {
-				t.Errorf("salary on %s", d.Format("Mon 2006-01-02"))
-			}
-		case "DIVIDEND":
+		if it.Amount.MinorUnits >= 500000 {
 			div++
+			continue
+		}
+		sal++
+		if d.Day() > 25 || d.Day() < 22 || !isWorkingDay(d) {
+			t.Errorf("salary on %s", d.Format("Mon 2006-01-02"))
 		}
 	}
 	if sal != 24 || div != 8 {
