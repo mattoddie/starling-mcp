@@ -46,12 +46,12 @@ func TestUnusualSynth(t *testing.T) {
 			found := map[string]Finding{}
 			planted := set(g.Truth.Unusual)
 			fx := set(g.Truth.FX)
-			var total, hit, extra int
-			for month, fs := range by {
+			var total, hit, extra, untrimmed int
+			for _, fs := range by {
+				untrimmed += len(fs)
 				if len(fs) > 10 {
 					fs = fs[:10] // callers cap the count; the most severe come first
 				}
-				_ = month
 				for _, f := range fs {
 					if f.Kind == "price-rise" {
 						continue
@@ -74,6 +74,9 @@ func TestUnusualSynth(t *testing.T) {
 				} else if want := wantKind[kind]; !strings.HasPrefix(f.Kind, want) && !(kind == "big_one_off" && f.Kind == "first-time-merchant") {
 					t.Errorf("%s/%d: %s is %s, want %s: %s", p, seed, uid, f.Kind, kind, f.Detail)
 				}
+			}
+			if avg := float64(untrimmed) / float64(len(by)); avg > 20 {
+				t.Errorf("%s/%d: %.1f findings a month untrimmed, want at most 20 on average", p, seed, avg)
 			}
 			rises := 0
 			for _, fs := range by {
@@ -212,7 +215,7 @@ func TestCardTesting(t *testing.T) {
 	probe := spend("Shady Shop", "SHOPPING", 500, day(2026, 4, 20))
 	hit := spend("Shady Shop", "SHOPPING", 8000, day(2026, 4, 20).Add(2*time.Hour))
 	got := FindUnusual([]ledger.Txn{probe, hit}, h, aprilP, nil)
-	if len(got) != 1 || got[0].Txn.UID != hit.UID || got[0].Kind != "first-time-merchant" {
+	if len(got) != 1 || got[0].Txn.UID != hit.UID || got[0].Kind != "first-time-merchant" || len(got[0].Related) != 1 || got[0].Related[0] != probe.UID {
 		t.Fatalf("card testing: %v", kinds(got))
 	}
 }
@@ -265,5 +268,50 @@ func TestRefundCoversOnePair(t *testing.T) {
 	late := dupTxn("late", 4599, at.AddDate(0, 0, 90), ledger.Refund, "IN")
 	if got := FindUnusual([]ledger.Txn{a, b, late}, nil, Period{From: day(2026, 5, 1), To: day(2026, 9, 1)}, nil); len(got) != 1 {
 		t.Fatalf("refund after 60 days suppressed: %v", kinds(got))
+	}
+}
+
+func TestSeverityOrdering(t *testing.T) {
+	h := background()
+	for i := 0; i < 6; i++ {
+		h = append(h, spend("Bean Cafe", "EATING_OUT", 385, base.AddDate(0, 0, 20+i*7)))
+		h = append(h, spend("Quiet Cafe", "EATING_OUT", 385, base.AddDate(0, 0, 21+i*7)))
+	}
+	d := day(2026, 4, 20)
+	var cur []ledger.Txn
+	add := func(x ledger.Txn) string { cur = append(cur, x); return x.UID }
+	want := []string{
+		add(spend("Mega Corp", "SHOPPING", 1000000, d)),
+		add(spend("Unknown Ltd", "SHOPPING", 189900, d.AddDate(0, 0, 1))),
+		add(spend("Bean Cafe", "EATING_OUT", 12000, d.AddDate(0, 0, 2))),
+		add(spend("Quiet Cafe", "EATING_OUT", 8000, d.AddDate(0, 0, 3))),
+	}
+	for _, amt := range []int64{500, 100} {
+		name := fmt.Sprintf("Dup %d", amt)
+		add(spend(name, "SHOPPING", amt, d.AddDate(0, 0, 4)))
+		want = append(want, add(spend(name, "SHOPPING", amt, d.AddDate(0, 0, 4).Add(3*time.Minute))))
+	}
+	got := FindUnusual(cur, h, aprilP, nil)
+	var uids []string
+	for _, f := range got {
+		uids = append(uids, f.Txn.UID)
+	}
+	if fmt.Sprint(uids) != fmt.Sprint(want) {
+		t.Fatalf("order %v, want %v (%v)", uids, want, got)
+	}
+}
+
+func TestInBandNotLarge(t *testing.T) {
+	h := background()
+	for i := 0; i < 6; i++ {
+		h = append(h, spend("Gym Club", "FITNESS", 1000, base.AddDate(0, 0, 20+i*7)))
+	}
+	rec := []Recurring{{Counterparty: "Gym Club", Typical: starling.Money{Currency: "GBP", MinorUnits: 6000}}}
+	pay := spend("Gym Club", "FITNESS", 6000, day(2026, 4, 20))
+	if got := FindUnusual([]ledger.Txn{pay}, h, aprilP, nil); len(got) != 1 || got[0].Kind != "large-for-merchant" {
+		t.Fatalf("without the stream it is large: %v", kinds(got))
+	}
+	if got := FindUnusual([]ledger.Txn{pay}, h, aprilP, rec); len(got) != 0 {
+		t.Fatalf("in-band payment flagged: %v", kinds(got))
 	}
 }

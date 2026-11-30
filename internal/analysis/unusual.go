@@ -19,19 +19,24 @@ type Finding struct {
 	Txn     ledger.Txn
 	Detail  string
 	Related []string
-	// Severity ranks findings: for a large payment the ratio of its amount to
-	// the threshold it crossed; fixed for the other kinds (duplicate 10,
-	// first-time-merchant 5 plus a point per tenfold over the minimum, price-rise 1, fx-fee 0.5).
+	// Severity ranks findings on one scale: log10(pounds at stake + 1) times
+	// how unusual it is. Unusualness is the ratio of the amount to the
+	// threshold it crossed (at most 10) for a large payment, and fixed for the
+	// rest: duplicate 10, first-time-merchant 8 (or its large-for-category
+	// ratio when higher), price-rise 5, fx-fee 1. A £10,000 new merchant
+	// outranks a £1,899 one, which outranks a £120 spike at a café.
 	Severity float64
 }
 
 const (
-	duplicateWindow  = 10 * time.Minute
-	duplicateMinimum = 100 // minor units: only pennies-apart repeats of tiny amounts are ignored
-	refundWindow     = 60 * 24 * time.Hour
-	firstTimeMinimum = 5000 // minor units of the account currency: smaller one-off merchants are noise
-	merchantMinPrior = 4
-	categoryMinPrior = 10
+	maxUnusualness                                              = 10
+	duplicateWeight, firstTimeWeight, priceRiseWeight, fxWeight = 10, 8, 5, 1
+	duplicateWindow                                             = 10 * time.Minute
+	duplicateMinimum                                            = 100 // minor units: only pennies-apart repeats of tiny amounts are ignored
+	refundWindow                                                = 60 * 24 * time.Hour
+	firstTimeMinimum                                            = 5000 // minor units of the account currency: smaller one-off merchants are noise
+	merchantMinPrior                                            = 4
+	categoryMinPrior                                            = 10
 	// A payment must be at least this big to count as large: a coffee that runs
 	// three times its median is ordinary.
 	largeMinimum = 5000
@@ -59,7 +64,9 @@ const (
 // lies within a recurring stream's own amount band (its typical amount +-15%).
 // First-time merchants need 5000 minor units, no earlier payment to the
 // merchant (other than small ones in the previous day, as in card testing) and at least 30 days of history. Amounts are in the account's
-// currency. Large and first-time findings skip REFUNDED purchases.
+// currency. Large and first-time findings skip REFUNDED purchases. The refund
+// check on duplicates is the one place later data (a refund after the
+// payment) is used; everything else looks only at earlier payments.
 func FindUnusual(txns []ledger.Txn, history []ledger.Txn, p Period, recurring []Recurring) []Finding {
 	all := make([]ledger.Txn, 0, len(txns)+len(history))
 	seen := map[string]bool{}
@@ -109,7 +116,7 @@ func FindUnusual(txns []ledger.Txn, history []ledger.Txn, p Period, recurring []
 			continue
 		}
 		if t.Status != "REFUNDED" { // money already back is not worth a look
-			if f, ok := firstTime(all, merchants[k], i, earliest); ok {
+			if f, ok := firstTime(all, merchants[k], categories[t.SpendingCategory], i, earliest); ok {
 				out = append(out, f)
 				continue
 			}
@@ -121,7 +128,7 @@ func FindUnusual(txns []ledger.Txn, history []ledger.Txn, p Period, recurring []
 			}
 		}
 		if t.TotalFees.MinorUnits > 0 && t.SourceAmount.Currency != "" && t.SourceAmount.Currency != t.Amount.Currency {
-			out = append(out, Finding{Kind: "fx-fee", Txn: t, Severity: 0.5, Detail: fmt.Sprintf("%s paid in %s with a %s card fee (%s charged)",
+			out = append(out, Finding{Kind: "fx-fee", Txn: t, Severity: severity(t.Amount.MinorUnits, fxWeight), Detail: fmt.Sprintf("%s paid in %s with a %s card fee (%s charged)",
 				t.CounterPartyName, t.SourceAmount.Currency, t.TotalFees, t.Amount)})
 		}
 	}
@@ -130,7 +137,7 @@ func FindUnusual(txns []ledger.Txn, history []ledger.Txn, p Period, recurring []
 			if c.Date.Before(p.From) || !c.Date.Before(p.To) {
 				continue
 			}
-			f := Finding{Kind: "price-rise", Severity: 1, Detail: fmt.Sprintf("%s went from %s to %s (%+.1f%%)", r.Counterparty, c.From, c.To, c.ChangePct)}
+			f := Finding{Kind: "price-rise", Severity: severity(c.To.MinorUnits, priceRiseWeight), Detail: fmt.Sprintf("%s went from %s to %s (%+.1f%%)", r.Counterparty, c.From, c.To, c.ChangePct)}
 			f.Txn = changeTxn(all, r.Counterparty, c.Date)
 			out = append(out, f)
 		}
@@ -145,6 +152,15 @@ func FindUnusual(txns []ledger.Txn, history []ledger.Txn, p Period, recurring []
 }
 
 // inBand says whether amt is within a stream's usual amounts.
+// severity is log10(pounds + 1) x unusualness.
+func severity(minor int64, unusualness float64) float64 {
+	return math.Log10(float64(minor)/100+1) * unusualness
+}
+
+func ratio(amt, th int64) float64 {
+	return math.Min(float64(amt)/float64(max(th, 1)), maxUnusualness)
+}
+
 func inBand(typical []int64, amt int64) bool {
 	for _, ty := range typical {
 		d := float64(ty) * streamBand
@@ -197,7 +213,7 @@ func duplicate(all []ledger.Txn, same, refunds []int, used map[int]bool, i int) 
 				return Finding{}, false
 			}
 		}
-		return Finding{Kind: "possible-duplicate", Txn: t, Severity: 10, Related: []string{o.UID},
+		return Finding{Kind: "possible-duplicate", Txn: t, Severity: severity(t.Amount.MinorUnits, duplicateWeight), Related: []string{o.UID},
 			Detail: fmt.Sprintf("%s charged %s twice within %d minutes", t.CounterPartyName, t.Amount, int(gap.Minutes()))}, true
 	}
 	return Finding{}, false
@@ -236,20 +252,20 @@ func large(all []ledger.Txn, merchant, category []int, i int) (Finding, bool) {
 	}
 	if a := priorAmounts(all, merchant, i); len(a) >= merchantMinPrior {
 		if th := threshold(a); amt > th {
-			return Finding{Kind: "large-for-merchant", Txn: t, Severity: float64(amt) / float64(max(th, 1)),
+			return Finding{Kind: "large-for-merchant", Txn: t, Severity: severity(amt, ratio(amt, th)),
 				Detail: fmt.Sprintf("%s paid %s; usually about %s", t.CounterPartyName, t.Amount, starling.Money{Currency: t.Amount.Currency, MinorUnits: median(a)})}, true
 		}
 	}
 	if a := priorAmounts(all, category, i); len(a) >= categoryMinPrior {
 		if th := threshold(a); amt > th {
-			return Finding{Kind: "large-for-category", Txn: t, Severity: float64(amt) / float64(max(th, 1)),
+			return Finding{Kind: "large-for-category", Txn: t, Severity: severity(amt, ratio(amt, th)),
 				Detail: fmt.Sprintf("%s paid %s; the usual %s payment is about %s", t.CounterPartyName, t.Amount, t.SpendingCategory, starling.Money{Currency: t.Amount.Currency, MinorUnits: median(a)})}, true
 		}
 	}
 	return Finding{}, false
 }
 
-func firstTime(all []ledger.Txn, merchant []int, i int, earliest time.Time) (Finding, bool) {
+func firstTime(all []ledger.Txn, merchant, category []int, i int, earliest time.Time) (Finding, bool) {
 	t := all[i]
 	if t.Amount.MinorUnits < firstTimeMinimum {
 		return Finding{}, false
@@ -257,14 +273,26 @@ func firstTime(all []ledger.Txn, merchant []int, i int, earliest time.Time) (Fin
 	if localOf(t).Sub(earliest) < firstTimeHistory {
 		return Finding{}, false // too little history to say it is new
 	}
+	var probes []string
 	for _, j := range merchant {
 		// An earlier payment to the merchant means it is not new, unless it is
 		// card testing: small payments in the day before this one.
 		o := all[j]
-		if j < i && (o.Amount.MinorUnits >= firstTimeMinimum || t.TransactionTime.Sub(o.TransactionTime) > 24*time.Hour) {
+		if j >= i {
+			continue
+		}
+		if o.Amount.MinorUnits >= firstTimeMinimum || t.TransactionTime.Sub(o.TransactionTime) > 24*time.Hour {
 			return Finding{}, false
 		}
+		probes = append(probes, o.UID)
 	}
-	return Finding{Kind: "first-time-merchant", Txn: t, Severity: 5 + math.Log10(float64(t.Amount.MinorUnits)/firstTimeMinimum),
-		Detail: fmt.Sprintf("first payment to %s, %s", t.CounterPartyName, t.Amount)}, true
+	weight := float64(firstTimeWeight)
+	if a := priorAmounts(all, category, i); len(a) >= categoryMinPrior {
+		weight = math.Max(weight, ratio(t.Amount.MinorUnits, threshold(a)))
+	}
+	detail := fmt.Sprintf("first payment to %s, %s", t.CounterPartyName, t.Amount)
+	if len(probes) > 0 {
+		detail += fmt.Sprintf(" after %d small test payments", len(probes))
+	}
+	return Finding{Kind: "first-time-merchant", Txn: t, Related: probes, Severity: severity(t.Amount.MinorUnits, weight), Detail: detail}, true
 }
