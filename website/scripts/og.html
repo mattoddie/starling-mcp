@@ -1,49 +1,64 @@
 <!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Cormorant+Garamond:wght@600&family=Libre+Franklin:wght@500;600&display=swap">
 <style>
 *{margin:0;box-sizing:border-box}
-body{width:1200px;height:630px;background:#060d17;color:#e8f1f7;font-family:Inter,sans-serif;overflow:hidden;position:relative}
-.bg{position:absolute;inset:0;background:radial-gradient(50% 60% at 15% 20%,rgba(45,212,191,.26),transparent 70%),radial-gradient(45% 55% at 90% 80%,rgba(99,102,241,.3),transparent 70%),radial-gradient(35% 45% at 60% 100%,rgba(14,116,144,.3),transparent 70%)}
-.grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.07) 1px,transparent 1px);background-size:60px 60px;mask-image:radial-gradient(70% 70% at 40% 40%,#000 30%,transparent 85%)}
-.c{position:absolute;inset:0;padding:64px 90px;display:flex;flex-direction:column;justify-content:center}
-.row{display:flex;align-items:center;gap:28px}
-.row svg{flex:none;border-radius:36px;box-shadow:0 20px 50px -12px rgba(45,212,191,.5)}
-.name{font:700 64px Inter,'Helvetica Neue',Arial,sans-serif;letter-spacing:-.02em}
-h1{font:700 80px/1.02 Inter,'Helvetica Neue',Arial,sans-serif;letter-spacing:-.03em;margin-top:36px}
-h1 span{background:linear-gradient(100deg,#99f6e4,#2dd4bf 45%,#818cf8);-webkit-background-clip:text;color:transparent}
-p{font-size:28px;color:#9db2c4;margin-top:26px}
-.tags{display:flex;gap:12px;margin-top:34px}
-.tags b{font:500 20px ui-monospace,monospace;padding:8px 16px;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(255,255,255,.05);color:#99f6e4}
-</style></head><body><div class="bg"></div><div class="grid"></div>
-<div class="c"><div class="row"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="168" height="168" role="img" aria-label="starling-mcp logo">
-  <defs>
-    <linearGradient id="sm-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2DD4BF"/>
-      <stop offset="0.55" stop-color="#0E7490"/>
-      <stop offset="1" stop-color="#312E81"/>
-    </linearGradient>
-    <radialGradient id="sm-glow" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.3"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect width="128" height="128" rx="28" fill="url(#sm-bg)"/>
-  <circle cx="44" cy="40" r="46" fill="url(#sm-glow)"/>
-  <!-- Spending through a month, as bars. -->
-  <g fill="#FFFFFF" fill-opacity="0.5">
-    <rect x="18" y="82" width="12" height="28" rx="3"/>
-    <rect x="34" y="72" width="12" height="38" rx="3"/>
-    <rect x="50" y="88" width="12" height="22" rx="3"/>
-    <rect x="66" y="64" width="12" height="46" rx="3"/>
-    <rect x="82" y="78" width="12" height="32" rx="3"/>
-    <rect x="98" y="90" width="12" height="20" rx="3"/>
-  </g>
-  <!-- A lens over the bars: it only looks. -->
-  <circle cx="72" cy="52" r="24" fill="#0B1F3A" fill-opacity="0.35" transform="translate(2 3)"/>
-  <circle cx="72" cy="52" r="24" fill="#FFFFFF" fill-opacity="0.14" stroke="#FFFFFF" stroke-width="7"/>
-  <path d="M89 69 L104 84" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
-  <!-- A small bird in the lens: two wing strokes. -->
-  <path d="M60 52 Q66 42 72 50 Q78 42 84 52" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-</svg><div class="name">starling-mcp</div></div>
-<h1>Talk to your <span>money.</span></h1>
-<p>An unofficial, read-only MCP server for Claude and other AI assistants.</p>
-<div class="tags"><b>19 tools</b><b>Spending insights</b><b>Can't move money</b><b>MIT</b></div></div></body></html>
+body{width:1200px;height:630px;overflow:hidden;position:relative;color:#efe7d4;font-family:"Libre Franklin",sans-serif;
+  background:radial-gradient(60% 80% at 78% 50%,rgba(214,176,106,.2),rgba(214,176,106,.05) 55%,transparent 75%),radial-gradient(70% 60% at 10% 100%,rgba(70,110,90,.12),transparent 70%),#0a0e0c}
+.top{position:absolute;inset:0 0 auto;height:44px;background:#060807;border-bottom:1px solid rgba(214,176,106,.25);color:#d2c9b4;font-size:17px;display:flex;align-items:center;padding:0 60px}
+.top b{color:#d6b06a;margin-right:8px}
+.text{position:absolute;left:60px;top:100px;width:600px}
+.kicker{display:flex;align-items:center;gap:14px;font:600 17px "Cinzel";letter-spacing:.22em;text-transform:uppercase;color:#d6b06a}
+.kicker:before{content:"";width:44px;height:1px;background:linear-gradient(90deg,transparent,#d6b06a)}
+h1{margin-top:22px;font:700 92px/1.02 "Cinzel";letter-spacing:.02em;
+  background:linear-gradient(180deg,#fbeec4 0%,#e3c17a 38%,#b58a40 52%,#d9b56b 68%,#f3dfa6 100%);-webkit-background-clip:text;color:transparent;
+  filter:drop-shadow(0 2px 0 rgba(0,0,0,.9)) drop-shadow(0 10px 30px rgba(214,176,106,.2))}
+.sub{margin-top:26px;font:600 30px/1.3 "Cormorant Garamond";color:#d2c9b4}
+.foot{position:absolute;left:60px;bottom:38px;display:flex;gap:40px;font:600 16px "Cinzel";letter-spacing:.16em;text-transform:uppercase;color:#a49c89}
+.foot b{color:#f1dca2;font-weight:700}
+.vault{position:absolute;right:56px;top:96px;width:470px;height:470px;border-radius:50%;
+  background:radial-gradient(circle,transparent 79.5%,rgba(0,0,0,.55) 80.5%,transparent 84%),conic-gradient(from 210deg,#4a4f53,#1e2225,#5d6266,#2a2e31,#6a6f72,#24282b,#4a4f53);
+  box-shadow:0 0 0 1px rgba(214,176,106,.3),0 40px 80px -30px #000,0 0 120px -20px rgba(214,176,106,.25),inset 0 2px 1px rgba(255,255,255,.15)}
+.vault svg{position:absolute;inset:0;width:100%;height:100%}
+.door{position:absolute;inset:10%;border-radius:50%;
+  background:radial-gradient(circle at 32% 26%,rgba(255,255,255,.32),transparent 48%),repeating-conic-gradient(from 0deg,rgba(255,255,255,.05) 0deg .6deg,rgba(0,0,0,.06) .6deg 1.3deg),conic-gradient(from 200deg,#c9ced2,#6b7277,#b4babf,#50575c,#aeb4b9,#6b7277,#c9ced2);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.25),inset 0 -10px 30px rgba(0,0,0,.35)}
+.hinge{position:absolute;left:4.5%;width:9%;height:13%;border-radius:6px;background:linear-gradient(90deg,#5c4318,#e8cc86 35%,#b38a42 60%,#4d3711);box-shadow:0 4px 10px rgba(0,0,0,.6)}
+.seal{position:absolute;right:30px;top:420px;width:140px;height:140px;transform:rotate(-12deg);filter:drop-shadow(0 10px 14px rgba(0,0,0,.7))}
+text{font-family:"Cinzel";font-weight:700}
+</style></head><body>
+<div class="top"><b>Unofficial.</b> Not affiliated with Starling Bank. Read-only: it can never move money.</div>
+<div class="text">
+  <p class="kicker">starling-mcp</p>
+  <h1>Talk to your money.</h1>
+  <p class="sub">An open-source, read-only MCP server that lets AI assistants read your Starling Bank account.</p>
+</div>
+<p class="foot"><span><b>19</b> tools</span><span><b>0</b> write tools</span><span>starling-mcp.mattoddie.dev</span></p>
+<div class="vault">
+  <svg id="frame" viewBox="-250 -250 500 500"></svg>
+  <div class="door"><svg id="door" viewBox="-200 -200 400 400"></svg></div>
+  <span class="hinge" style="top:22%"></span><span class="hinge" style="bottom:22%"></span>
+</div>
+<svg class="seal" id="seal" viewBox="-100 -100 200 200"></svg>
+<script>
+// The same vault door and seal as the landing page, drawn here with a script.
+const P=(r,i,n,o=0)=>{const a=i/n*Math.PI*2+o-Math.PI/2;return[(r*Math.cos(a)).toFixed(1),(r*Math.sin(a)).toFixed(1)]};
+const R=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join("");
+document.getElementById("frame").innerHTML=`<defs><radialGradient id="rv" cx="35%" cy="30%" r="70%"><stop offset="0" stop-color="#f6e4ad"/><stop offset=".45" stop-color="#b98d43"/><stop offset="1" stop-color="#5b4018"/></radialGradient></defs>
+<circle r="247" fill="none" stroke="#c9a45a" stroke-opacity=".55" stroke-width="1.2"/><circle r="203" fill="none" stroke="#000" stroke-opacity=".7" stroke-width="5"/>`+R(40,i=>{const[x,y]=P(231,i,40);return`<circle cx="${x}" cy="${y}" r="3.4" fill="url(#rv)"/>`});
+document.getElementById("door").innerHTML=`<defs><linearGradient id="br" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4dfa2"/><stop offset=".35" stop-color="#c99f52"/><stop offset=".6" stop-color="#8c6727"/><stop offset="1" stop-color="#e2c27a"/></linearGradient>
+<radialGradient id="bo" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".35" stop-color="#b9bfc4"/><stop offset="1" stop-color="#3d4247"/></radialGradient>
+<radialGradient id="pl" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#3a4046"/><stop offset="1" stop-color="#16191c"/></radialGradient>
+<radialGradient id="kn" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#fff3cc"/><stop offset=".4" stop-color="#cfa456"/><stop offset="1" stop-color="#6b4b1a"/></radialGradient>
+<path id="band" d="M0 -146a146 146 0 1 1 0 292a146 146 0 1 1 0-292"/></defs>
+<circle r="198" fill="none" stroke="#0d0f11" stroke-width="4"/>`+R(24,i=>{const[x,y]=P(178,i,24,Math.PI/24);return`<circle cx="${x}" cy="${y}" r="7.5" fill="url(#bo)" stroke="#1b1e21"/>`})+
+`<circle r="146" fill="none" stroke="url(#br)" stroke-width="18"/><text font-size="10.5" letter-spacing="2" fill="#3a2909"><textPath href="#band" textLength="912" lengthAdjust="spacing">TIME LOCK ✦ READ ONLY ✦ GET REQUESTS ONLY ✦ OPEN SOURCE ✦ NO PAYMENTS ✦ MIT LICENCE ✦</textPath></text>
+<circle r="126" fill="url(#pl)" stroke="#000" stroke-opacity=".6" stroke-width="2"/>`+[45,135,225,315].map(d=>`<g transform="rotate(${d})"><rect x="-5" y="-112" width="10" height="84" rx="4" fill="url(#bo)" stroke="#16191c"/><circle cy="-114" r="12" fill="url(#kn)" stroke="#3b2a0e"/></g>`).join("")+
+`<path d="M0 -76 l-6 -10 h12z" fill="#e6c77f"/><circle r="66" fill="#121416" stroke="url(#br)" stroke-width="4"/>`+R(100,i=>{const l=i%10==0,m=i%5==0,[x1,y1]=P(l?47:m?51:54,i,100),[x2,y2]=P(60,i,100);return`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${l?"#ecd9a8":"#9a9a92"}" stroke-width="${l?1.6:.8}"/>`})+
+`<circle r="27" fill="url(#kn)" stroke="#3b2a0e"/><circle r="27" fill="none" stroke="#3b2a0e" stroke-opacity=".55" stroke-width="5" stroke-dasharray="1.6 2.6"/>`;
+document.getElementById("seal").innerHTML=`<defs><radialGradient id="sm" cx="38%" cy="32%" r="80%"><stop offset="0" stop-color="#f7e3a6"/><stop offset=".45" stop-color="#c49a4c"/><stop offset="1" stop-color="#6a4a17"/></radialGradient><path id="sr" d="M0 -61a61 61 0 1 1 0 122a61 61 0 1 1 0-122"/></defs>
+<path d="${R(48,i=>{const[x,y]=P(i%2?90:96,i,48);return(i?"L":"M")+x+" "+y})}Z" fill="url(#sm)" stroke="#4d3510"/>
+<circle r="82" fill="none" stroke="#4d3510" stroke-opacity=".6" stroke-width="1.5"/><circle r="44" fill="none" stroke="#4d3510" stroke-opacity=".6" stroke-width="1.5"/>
+<text font-size="15" fill="#3d2a0a"><textPath href="#sr" textLength="380" lengthAdjust="spacing">READ ONLY ✦ CANNOT MOVE MONEY ✦ </textPath></text>
+<text y="-5" font-size="34" fill="#3d2a0a" text-anchor="middle" dominant-baseline="central">£0</text><text y="20" font-size="9" letter-spacing="2" fill="#3d2a0a" text-anchor="middle" dominant-baseline="central">MOVED</text>`;
+</script>
+</body></html>

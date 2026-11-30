@@ -1,25 +1,179 @@
-/* Starlight theme tuned to the starling-mcp brand (teal → indigo). */
+/* Starlight in the landing page's vault: ivory on green-black ink with gold accents and engraved serif
+   headings in the dark theme, and an ivory paper version with bronze ink in the light one. */
 :root {
-  --sl-color-accent-low: #0b2f33;
-  --sl-color-accent: #2dd4bf;
-  --sl-color-accent-high: #99f6e4;
-  --sl-font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --sl-font: "Libre Franklin", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --sl-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sm-display: "Cormorant Garamond", Garamond, Georgia, "Times New Roman", serif;
+  --sm-engraved: "Cinzel", Georgia, serif;
+  --sm-red: #ec9a8a;
+  --sm-gold: #d6b06a;
+  --sm-gold-line: rgba(214, 176, 106, 0.3);
+
+  /* Dark: the vault. */
+  --sl-color-accent-low: #2e2512;
+  --sl-color-accent: #d6b06a;
+  --sl-color-accent-high: #f1dca2;
+  --sl-color-white: #efe7d4;
+  --sl-color-gray-1: #e2dac6;
+  --sl-color-gray-2: #c9c0aa;
+  --sl-color-gray-3: #a49c89;
+  --sl-color-gray-4: #5f5a4e;
+  --sl-color-gray-5: #2c312d;
+  --sl-color-gray-6: #161c19;
+  --sl-color-black: #0a0e0c;
 }
 
 :root[data-theme="light"] {
-  --sl-color-accent-low: #ccfbf1;
-  --sl-color-accent: #0f766e;
-  --sl-color-accent-high: #134e4a;
+  /* Light: ivory paper, bronze ink. */
+  --sm-red: #a8321f;
+  --sm-gold: #8a6421;
+  --sm-gold-line: rgba(138, 100, 33, 0.35);
+  --sl-color-accent-low: #efe2c2;
+  --sl-color-accent: #805b1a;
+  --sl-color-accent-high: #4f380d;
+  --sl-color-white: #141a17;
+  --sl-color-gray-1: #212823;
+  --sl-color-gray-2: #39403a;
+  --sl-color-gray-3: #5a5f57;
+  --sl-color-gray-4: #9a9483;
+  --sl-color-gray-5: #ddd3bc;
+  --sl-color-gray-6: #ece4d1;
+  --sl-color-gray-7: #f3eddf;
+  --sl-color-black: #f8f4ea;
+}
+
+/* A warm light falling on the dark theme from the top right, as on the landing page. */
+:root:not([data-theme="light"]) body {
+  background-image: radial-gradient(80% 50% at 85% 0%, rgba(214, 176, 106, 0.07), transparent 60%);
+  background-repeat: no-repeat;
+}
+
+/* The header is ruled off with a gilded double line. */
+header.header {
+  border-bottom: 1px solid var(--sm-gold-line);
+  box-shadow: 0 3px 0 -2px var(--sm-gold-line);
 }
 
 .site-title {
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-family: var(--sm-engraved);
+  font-weight: 600;
+  font-size: 1.15rem;
+  letter-spacing: 0.06em;
+  color: var(--sl-color-accent-high);
 }
 
-/* The tool reference has wide argument tables; let them scroll. */
+/* The logo, recast in brass to match the page. */
+.site-title img {
+  filter: grayscale(1) sepia(1) saturate(2.2) brightness(0.9);
+}
+
+.sl-markdown-content h1,
+.sl-markdown-content h2,
+.sl-markdown-content h3,
+h1#_top {
+  font-family: var(--sm-display);
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  font-variant-numeric: lining-nums;
+}
+
+h1#_top {
+  font-size: clamp(2.5rem, 5vw, 3.4rem);
+  color: var(--sl-color-accent-high);
+}
+
+.sl-markdown-content h2 {
+  font-size: 2.1rem;
+  border-bottom: 1px solid var(--sm-gold-line);
+  padding-bottom: 0.25em;
+}
+
+.sl-markdown-content h3 {
+  font-size: 1.55rem;
+}
+
+.sl-markdown-content h4,
+.sl-markdown-content h5 {
+  font-family: var(--sm-engraved);
+  font-size: 0.82rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--sl-color-accent);
+}
+
+.sl-markdown-content a {
+  text-underline-offset: 3px;
+}
+
+/* Tables read as ledgers: small-caps headings, ruled rows, tabular figures. */
 .sl-markdown-content table {
   display: block;
   overflow-x: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.sl-markdown-content th {
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sl-color-gray-3);
+  border-bottom: 1px solid var(--sl-color-accent);
+}
+
+.sl-markdown-content :not(pre) > code {
+  border-radius: 2px;
+}
+
+.starlight-aside {
+  border-radius: 0;
+}
+
+.starlight-aside--danger {
+  --sl-color-asides-border: var(--sm-red);
+}
+
+/* Sidebar: the current page carries a brass edge. */
+.sidebar-content a[aria-current="page"] {
+  border-radius: 0;
+  border-left: 3px solid var(--sl-color-accent-high);
+  color: var(--sl-color-black);
+  background: var(--sl-color-accent);
+}
+
+.sidebar-content .large {
+  font-family: var(--sm-display);
+  font-weight: 600;
+  font-size: 1.2rem;
+}
+
+.sl-badge {
+  border-radius: 2px;
+  font-family: var(--sl-font-mono);
+}
+
+.sl-badge.note,
+.sl-badge.default {
+  background: var(--sl-color-accent);
+  border-color: var(--sl-color-accent);
+  color: var(--sl-color-black);
+}
+
+/* Buttons: brass in the dark theme, bronze in the light one. */
+.sl-link-button {
+  border-radius: 3px;
+}
+
+.sl-link-button.primary {
+  background: linear-gradient(160deg, #f3dc9c, #d2aa5c 35%, #a17a36 60%, #e2c47f);
+  border-color: transparent;
+  color: #1c1407;
+}
+
+:root[data-theme="light"] .sl-link-button.primary {
+  background: var(--sl-color-accent);
+  color: var(--sl-color-black);
+}
+
+:focus-visible {
+  outline-color: var(--sl-color-accent-high);
 }
