@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
+	"runtime/debug"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -127,7 +129,7 @@ func add[In any](c *Context, d Def, h func(ctx context.Context, in In) (any, err
 	tool := &mcp.Tool{Name: d.Name, Title: d.Title, Description: d.Description, Annotations: ann, InputSchema: schemaFor[In](d)}
 	logged := d.Audit
 	mcp.AddTool(c.Server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
-		out, err := h(ctx, in)
+		out, err := safeCall(c, d.Name, h, ctx, in)
 		if c.audit != nil && logged != nil && logged(in) {
 			c.audit.record(d.Name, in, err)
 		}
@@ -139,6 +141,22 @@ func add[In any](c *Context, d Def, h func(ctx context.Context, in In) (any, err
 	if c.Registered != nil {
 		c.Registered[d.Name] = Info{Toolset: d.Toolset, Gate: d.Gate}
 	}
+}
+
+// safeCall runs a handler, turning a panic into an error so one bad call
+// can't take the whole server (and the session) down.
+func safeCall[In any](c *Context, name string, h func(ctx context.Context, in In) (any, error), ctx context.Context, in In) (out any, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			msg := fmt.Sprint(r)
+			if c.Holders != nil {
+				msg = c.Holders.Redact(msg)
+			}
+			log.Printf("starling-mcp: panic in %s: %s\n%s", name, msg, debug.Stack())
+			out, err = nil, fmt.Errorf("internal error in %s; please report it at https://github.com/mattoddie/starling-mcp/issues", name)
+		}
+	}()
+	return h(ctx, in)
 }
 
 // NoArgs is the input of tools without arguments.

@@ -1,7 +1,10 @@
 package tools
 
 import (
+	"bytes"
 	"context"
+	"log"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -170,5 +173,30 @@ func TestPromptPeriodsParse(t *testing.T) {
 		if _, err := prompts[4].text(map[string]string{"months": bad}); err == nil {
 			t.Errorf("months %q accepted", bad)
 		}
+	}
+}
+
+func TestToolPanicBecomesError(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	s := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "0"}, nil)
+	c := &Context{Server: s, Tools: config.AllTools(), Holders: NewHolders(config.Starling{})}
+	add(c, Def{Toolset: "accounts", Name: "boom", Gate: Read}, func(context.Context, NoArgs) (any, error) {
+		var m map[string]int
+		m["x"]++ // a nil map write panics
+		return nil, nil
+	})
+	session := connect(t, s)
+	text, isErr := callTool(t, session, "boom", nil)
+	if !isErr || !strings.Contains(text, "internal error in boom") {
+		t.Errorf("%v %q", isErr, text)
+	}
+	// The server is still serving.
+	if text, isErr := callTool(t, session, "boom", nil); !isErr || text == "" {
+		t.Errorf("second call: %v %q", isErr, text)
+	}
+	if !strings.Contains(logged.String(), "panic in boom") {
+		t.Errorf("not logged: %q", logged.String())
 	}
 }
