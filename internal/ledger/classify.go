@@ -159,10 +159,18 @@ func classify(it starling.FeedItem, r Rules) (Class, string, string) {
 	case it.CounterPartyUID != "" && r.OwnAccountUIDs[it.CounterPartyUID]:
 		return Internal, "transfer to your Starling account", ""
 	}
-	// 3. Owner pay.
+	// 3. Owner pay. On a business holder STARLING_COMPANY_ACCOUNTS are the
+	// company's own accounts elsewhere (internal) and STARLING_OWN_ACCOUNTS the
+	// owner's personal accounts (owner pay); on a personal holder it is the other
+	// way round.
 	holderBusiness := isBusiness(r.HolderType)
+	if holderBusiness {
+		if ok, how := matches(it, r.CompanyAccounts); ok {
+			return Internal, "listed in STARLING_COMPANY_ACCOUNTS (the company's own account elsewhere)" + byName(how), ""
+		}
+	}
 	var why string
-	if ok, how := matches(it, r.CompanyAccounts); ok {
+	if ok, how := matches(it, r.CompanyAccounts); ok && !holderBusiness {
 		why = "listed in STARLING_COMPANY_ACCOUNTS" + byName(how)
 	} else if ok, how := matchesHolder(it, r.OtherHolders, func(h OtherHolder) bool { return isBusiness(h.Type) }); ok && !holderBusiness {
 		why = "company account of another holder" + byName(how)

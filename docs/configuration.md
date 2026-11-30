@@ -16,8 +16,8 @@ starling-mcp is configured with environment variables. Any variable can instead 
 |---|---|---|
 | `STARLING_ACCESS_TOKEN` | required | A Starling personal access token, from developer.starlingbank.com under Personal Access. Tick only read scopes. See [Getting started](getting-started.md#1-create-a-read-only-token). |
 | `STARLING_ACCESS_TOKEN_<NAME>` | none | Another account holder's token, such as `STARLING_ACCESS_TOKEN_BUSINESS`. See [Multiple account holders](#multiple-account-holders). |
-| `STARLING_OWN_ACCOUNTS` | none | Your own accounts at other banks, so transfers to them are treated as internal. See [Your own accounts and your company](#your-own-accounts-and-your-company). |
-| `STARLING_COMPANY_ACCOUNTS` | none | Your company's accounts at other banks, so pay from them is recognised as owner pay. |
+| `STARLING_OWN_ACCOUNTS` | none | Your own (personal) accounts at other banks, so transfers to them are treated as internal. On a business holder, payments to them are owner pay. See [Your own accounts and your company](#your-own-accounts-and-your-company). |
+| `STARLING_COMPANY_ACCOUNTS` | none | Your company's accounts at other banks, so pay from them is recognised as owner pay. On a business holder, moves to and from them are internal. |
 | `STARLING_YEAR_END` | none | The last day of your company's accounting year, as `MM-DD` (for example `03-31`). Enables the `accounting-year` and `last-accounting-year` periods. |
 | `STARLING_SHOW_IDENTIFIERS` | `false` | Show full account numbers, sort codes, IBANs and addresses. Off, they are masked as `••••1234`. The opt-in `raw` tool is not masked. |
 | `STARLING_CACHE_SECONDS` | `300` | How long transaction feeds are kept in memory. Raise it to make repeated questions faster, lower it to see new payments sooner. |
@@ -61,12 +61,20 @@ STARLING_COMPANY_ACCOUNTS="SMITH CONSULTING LTD"
 - **Names** match the counterparty name on a payment, ignoring case and punctuation (`Ltd` and `Limited` are the same). A name never matches a card merchant.
 - **Sort code and account number** (`12-34-56 / 87654321`, dashes optional) match the payee's bank details, which is the more reliable form where Starling gives them.
 
+The same two lists work from either side, so one configuration covers a personal and a business holder:
+
+| Listed in | On a personal holder | On a business holder (`BUSINESS` or `SOLE_TRADER`) |
+|---|---|---|
+| `STARLING_OWN_ACCOUNTS` (your personal accounts) | **Internal**: your money moving between your accounts | **Owner pay**: the company paying you |
+| `STARLING_COMPANY_ACCOUNTS` (your company's accounts) | **Owner pay**: the company paying you | **Internal**: the company's money moving between its own accounts |
+
 ### Worked examples
 
 These use made-up names and figures.
 
 - **Your company pays you.** `SMITH CONSULTING LTD` has its own Starling business account and sends `J SMITH` £2,500 on the 25th. With both tokens configured, the business holder sees £2,500 of **owner pay** out, not spending, and the personal holder sees £2,500 of **owner pay** in, not an internal move. Neither side's spending total includes it, and `starling_owner_pay` reports it either way.
 - **The company banks elsewhere.** If `SMITH CONSULTING LTD` is at another bank, the personal holder sees £2,500 arriving from that name. Add the name (or its sort code and account number) to `STARLING_COMPANY_ACCOUNTS` and the payment is owner pay. Without it, it looks like ordinary income from a payer.
+- **The company's savings or tax account elsewhere.** `SMITH CONSULTING LTD` banks with Starling and keeps a tax reserve at another bank. List that account in `STARLING_COMPANY_ACCOUNTS`: on the business holder the transfers to it are **internal**, not owner pay or spending, and on the personal holder pay from it is owner pay.
 - **Your Starling account to your ISA elsewhere.** You send £500 a month to `J SMITH ISA`, held at another provider. Until you list it, that is a payment to a person. List it in `STARLING_OWN_ACCOUNTS` and it becomes an **internal** move, left out of spending and shown in `excluded`.
 - **A possible own account.** If a counterparty looks like your own name but isn't listed (say `J SMITH`, paid £1,500 a month), the tools don't guess. They list it under `suspected_own_accounts` in the result, with a hint such as *"possible own account: J SMITH, £1,500 a month; add it to STARLING_OWN_ACCOUNTS to treat it as internal"*.
 

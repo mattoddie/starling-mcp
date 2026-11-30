@@ -105,9 +105,11 @@ starling-mcp is listed in the [MCP Registry](https://registry.modelcontextprotoc
 A business account needs its own token (`STARLING_ACCESS_TOKEN_BUSINESS`); tools then take a `holder`. To keep totals honest, tell starling-mcp about your accounts elsewhere:
 
 ```sh
-STARLING_OWN_ACCOUNTS="J SMITH ISA, 12-34-56 / 87654321"   # internal moves, not spending
-STARLING_COMPANY_ACCOUNTS="SMITH CONSULTING LTD"           # pay from here is owner pay
+STARLING_OWN_ACCOUNTS="J SMITH ISA, 12-34-56 / 87654321"   # your accounts: internal moves, not spending
+STARLING_COMPANY_ACCOUNTS="SMITH CONSULTING LTD"           # the company's: pay from here is owner pay
 ```
+
+On a business holder the roles swap: payments to your own accounts are owner pay, and moves to the company's accounts elsewhere are internal.
 
 For example, `SMITH CONSULTING LTD` paying `J SMITH` £2,500 is owner pay on both sides, and £500 a month from your Starling account to your ISA elsewhere is an internal move once the ISA is listed. [Configuration](docs/configuration.md#your-own-accounts-and-your-company) has worked examples.
 

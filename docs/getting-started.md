@@ -159,7 +159,7 @@ Tools then take an optional `holder` (`default`, `business`). Personal and busin
 For honest totals, starling-mcp needs to know which payments are really you moving your own money. Two settings do that:
 
 - `STARLING_OWN_ACCOUNTS`: your accounts elsewhere (an ISA, another bank, a credit card). Payments to and from them become **internal** moves, left out of spending and income.
-- `STARLING_COMPANY_ACCOUNTS`: your company's accounts elsewhere. Payments between them and you become **owner pay** (salary, dividends, drawings), not ordinary income or spending.
+- `STARLING_COMPANY_ACCOUNTS`: your company's accounts elsewhere. Payments between them and you become **owner pay** (salary, dividends, drawings), not ordinary income or spending. On a business holder the roles swap: the company's accounts elsewhere are internal, and payments to your own accounts are owner pay.
 
 ```sh
 STARLING_OWN_ACCOUNTS="J SMITH ISA, 12-34-56 / 87654321"

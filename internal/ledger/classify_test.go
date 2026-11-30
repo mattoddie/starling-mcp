@@ -28,6 +28,7 @@ func TestClassifyRules(t *testing.T) {
 		OtherHolders:    []OtherHolder{{Name: "Acme Co", Type: "BUSINESS", Matches: []config.AccountMatch{{SortCode: "11-22-33", AccountNumber: "99887766"}}}},
 		Spaces:          map[string]string{"sp": "Holiday"}, OwnAccountUIDs: map[string]bool{"own": true}}
 	business := Rules{HolderType: "BUSINESS", HolderName: "SMITH CONSULTING LTD", OwnAccounts: personal.OwnAccounts,
+		CompanyAccounts: []config.AccountMatch{{SortCode: "30-30-30", AccountNumber: "55554444"}, {Name: "Smith Consulting Tax"}},
 		OtherHolders: []OtherHolder{{Name: "Pat", Type: "INDIVIDUAL", Matches: []config.AccountMatch{{Name: "P JONES"}}}}}
 	tests := []struct {
 		name string
@@ -63,6 +64,12 @@ func TestClassifyRules(t *testing.T) {
 		}), personal, OwnerPay, "salary"},
 		{"dividend category", item("IN", "FASTER_PAYMENTS_IN", func(i *starling.FeedItem) { i.SpendingCategory = "DIVIDENDS" }), personal, OwnerPay, "dividend"},
 		{"business to own", item("OUT", "FASTER_PAYMENTS_OUT", func(i *starling.FeedItem) { i.CounterPartyName = "j  smith"; i.Reference = "DIV" }), business, OwnerPay, "dividend"},
+		{"business to its own account elsewhere", item("OUT", "FASTER_PAYMENTS_OUT", func(i *starling.FeedItem) {
+			i.CounterPartyName = "SMITH CONSULTING LTD"
+			i.CounterPartySortCode, i.CounterPartyAccountNumber = "303030", "55554444"
+			i.Reference = "DIV"
+		}), business, Internal, ""},
+		{"business to its tax account by name", item("OUT", "FASTER_PAYMENTS_OUT", func(i *starling.FeedItem) { i.CounterPartyName = "Smith Consulting Tax" }), business, Internal, ""},
 		{"business to personal holder", item("OUT", "FASTER_PAYMENTS_OUT", func(i *starling.FeedItem) { i.CounterPartyName = "P Jones"; i.Reference = "wages" }), business, OwnerPay, "salary"},
 		{"own by account", item("OUT", "FASTER_PAYMENTS_OUT", func(i *starling.FeedItem) {
 			i.CounterPartyName = "x"
