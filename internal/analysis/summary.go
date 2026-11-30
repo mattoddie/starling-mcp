@@ -90,7 +90,7 @@ func Summarise(txns []ledger.Txn, prev []ledger.Txn, o SummaryOptions) Summary {
 		o.Direction = "out"
 	}
 	s := Summary{Period: o.Period}
-	cur, excl, pending := accumulate(txns, o)
+	cur, excl, pending := accumulate(txns, o, nil)
 	s.Pending = pending
 
 	var prevAcc map[string]*curAcc
@@ -105,7 +105,7 @@ func Summarise(txns []ledger.Txn, prev []ledger.Txn, o SummaryOptions) Summary {
 	if s.Compared != nil {
 		po := o
 		po.Period = *s.Compared
-		prevAcc, _, _ = accumulate(prev, po)
+		prevAcc, _, _ = accumulate(prev, po, alignTo(o, *s.Compared))
 	}
 
 	curs := make([]string, 0, len(cur))
@@ -141,7 +141,27 @@ type exclKey struct {
 	what, currency string
 }
 
-func accumulate(txns []ledger.Txn, o SummaryOptions) (map[string]*curAcc, map[exclKey]*exclAcc, int) {
+// alignTo maps a time in the comparison period to the equivalent position in
+// the current period, so month and week rows line up by position and carry
+// the current period's dates. Other groupings need no alignment.
+func alignTo(cur SummaryOptions, prev Period) func(time.Time) time.Time {
+	c := cur.Period
+	switch cur.GroupBy {
+	case "month":
+		off := (c.From.Year()-prev.From.Year())*12 + int(c.From.Month()) - int(prev.From.Month())
+		return func(t time.Time) time.Time {
+			return time.Date(t.Year(), t.Month()+time.Month(off), 1, 12, 0, 0, 0, london)
+		}
+	case "week":
+		return func(t time.Time) time.Time {
+			idx := calendarDays(mondayOf(prev.From), mondayOf(t)) / 7
+			return mondayOf(c.From).AddDate(0, 0, 7*idx).Add(12 * time.Hour)
+		}
+	}
+	return nil
+}
+
+func accumulate(txns []ledger.Txn, o SummaryOptions, shift func(time.Time) time.Time) (map[string]*curAcc, map[exclKey]*exclAcc, int) {
 	out := map[string]*curAcc{}
 	excl := map[exclKey]*exclAcc{}
 	pending := 0
@@ -165,6 +185,10 @@ func accumulate(txns []ledger.Txn, o SummaryOptions) (map[string]*curAcc, map[ex
 		}
 		cur := t.Amount.Currency
 		v := t.Amount.MinorUnits
+		kw := when
+		if shift != nil {
+			kw = shift(when)
+		}
 		if t.Class == ledger.Ignored {
 			addExcl("Ignored (declined, reversed, cancelled or upcoming)", cur, v)
 			continue
@@ -186,7 +210,7 @@ func accumulate(txns []ledger.Txn, o SummaryOptions) (map[string]*curAcc, map[ex
 				a.out += v
 			}
 			if o.Direction != "in" {
-				a.add(t, o, signedFor(o, in, v), 1)
+				a.add(t, kw, o, signedFor(o, in, v), 1)
 			}
 		case ledger.Refund:
 			if in {
@@ -195,7 +219,7 @@ func accumulate(txns []ledger.Txn, o SummaryOptions) (map[string]*curAcc, map[ex
 				a.refunds -= v
 			}
 			if o.Direction != "in" {
-				a.add(t, o, signedFor(o, in, v), 0)
+				a.add(t, kw, o, signedFor(o, in, v), 0)
 			}
 		case ledger.Income:
 			if in {
@@ -204,7 +228,7 @@ func accumulate(txns []ledger.Txn, o SummaryOptions) (map[string]*curAcc, map[ex
 				a.in -= v
 			}
 			if o.Direction != "out" {
-				a.add(t, o, signedFor(o, in, v), 1)
+				a.add(t, kw, o, signedFor(o, in, v), 1)
 			}
 		case ledger.OwnerPay:
 			if in {
@@ -226,6 +250,9 @@ func accumulate(txns []ledger.Txn, o SummaryOptions) (map[string]*curAcc, map[ex
 					a.in += v
 				} else {
 					a.out += v
+				}
+				if (o.Direction == "out" && !in) || (o.Direction == "in" && in) || o.Direction == "both" {
+					a.add(t, kw, o, signedFor(o, in, v), 1)
 				}
 			} else if in {
 				addExcl("Internal transfers in", cur, v)
@@ -254,8 +281,11 @@ func signedFor(o SummaryOptions, in bool, v int64) int64 {
 	return v
 }
 
-func (a *curAcc) add(t ledger.Txn, o SummaryOptions, amount int64, count int) {
-	key, label := groupKey(t, o.GroupBy)
+func (a *curAcc) add(t ledger.Txn, when time.Time, o SummaryOptions, amount int64, count int) {
+	key, label := groupKey(t, when, o.GroupBy)
+	if t.Class == ledger.Internal && o.GroupBy != "month" && o.GroupBy != "week" && o.GroupBy != "weekday" {
+		key, label = "internal", "Moved between your accounts and spaces"
+	}
 	g := a.groups[key]
 	if g == nil {
 		g = &acc{label: label, spellings: map[string]int{}}
@@ -263,16 +293,12 @@ func (a *curAcc) add(t ledger.Txn, o SummaryOptions, amount int64, count int) {
 	}
 	g.total += amount
 	g.count += count
-	if o.GroupBy == "merchant" {
+	if o.GroupBy == "merchant" && t.CounterPartyName != "" && key != "internal" {
 		g.spellings[t.CounterPartyName]++
 	}
 }
 
-func groupKey(t ledger.Txn, by string) (string, string) {
-	when := t.Local
-	if when.IsZero() {
-		when = t.TransactionTime.In(london)
-	}
+func groupKey(t ledger.Txn, when time.Time, by string) (string, string) {
 	switch by {
 	case "merchant":
 		k := ledger.MerchantKey(t.CounterPartyName)
@@ -283,10 +309,7 @@ func groupKey(t ledger.Txn, by string) (string, string) {
 	case "month":
 		return when.Format("2006-01"), when.Format("January 2006")
 	case "week":
-		d := when
-		for d.Weekday() != time.Monday {
-			d = d.AddDate(0, 0, -1)
-		}
+		d := mondayOf(when)
 		return d.Format("2006-01-02"), "Week of " + d.Format("2 Jan 2006")
 	case "weekday":
 		wd := (int(when.Weekday()) + 6) % 7 // Monday first
@@ -419,4 +442,11 @@ func exclusions(excl map[exclKey]*exclAcc) []Exclusion {
 		out = append(out, Exclusion{What: k.what, Count: e.count, Total: starling.Money{Currency: k.currency, MinorUnits: e.total}})
 	}
 	return out
+}
+
+func mondayOf(t time.Time) time.Time {
+	for t.Weekday() != time.Monday {
+		t = t.AddDate(0, 0, -1)
+	}
+	return t
 }

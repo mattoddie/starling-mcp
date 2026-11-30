@@ -128,25 +128,105 @@ func TestCurrenciesSeparate(t *testing.T) {
 }
 
 func TestSynthMultiCurrency(t *testing.T) {
-	// Synthetic data may or may not hold EUR; whatever it holds, no summary
-	// may mix currencies.
-	g := synth.Generate(1, synth.Personal, march.From.AddDate(0, -6, 0), march.To)
+	p := Period{From: march.From.AddDate(0, -6, 0), To: march.To}
+	g := synth.Generate(1, synth.Personal, p.From, p.To)
 	var txns []ledger.Txn
+	want := map[string]int64{}
 	for _, items := range g.Feed {
 		for _, it := range items {
-			if it.Direction == "OUT" {
-				txns = append(txns, ledger.Txn{FeedItem: it, Class: ledger.Spending, Local: it.TransactionTime.In(london)})
+			if it.Direction != "OUT" {
+				continue
+			}
+			l := it.TransactionTime.In(london)
+			txns = append(txns, ledger.Txn{FeedItem: it, Class: ledger.Spending, Local: l})
+			if !l.Before(p.From) && l.Before(p.To) {
+				want[it.Amount.Currency] += it.Amount.MinorUnits
 			}
 		}
 	}
 	txns = append(txns, tx(3, ledger.Spending, "OUT", "EUR", 500, "X", "TRAVEL"))
-	s := Summarise(txns, nil, SummaryOptions{Period: Period{From: march.From.AddDate(0, -6, 0), To: march.To}, GroupBy: "category"})
+	want["EUR"] += 500
+	s := Summarise(txns, nil, SummaryOptions{Period: p, GroupBy: "category", Top: 1000})
+	if len(s.Currencies) < 2 {
+		t.Fatalf("want GBP and EUR, got %+v", s.Currencies)
+	}
 	for _, c := range s.Currencies {
+		var sum int64
 		for _, g := range c.Groups {
 			if g.Total.Currency != c.Currency {
 				t.Fatalf("mixed currency in %s: %+v", c.Currency, g)
 			}
+			sum += g.Total.MinorUnits
 		}
+		if c.Out.MinorUnits != want[c.Currency] || sum != want[c.Currency] {
+			t.Errorf("%s: out %d groups %d, input %d", c.Currency, c.Out.MinorUnits, sum, want[c.Currency])
+		}
+	}
+}
+
+func TestRefundedOriginalNetsToZero(t *testing.T) {
+	orig := tx(2, ledger.Spending, "OUT", "GBP", 5000, "SHOPCO", "SHOPPING")
+	orig.Status = "REFUNDED"
+	c := Summarise([]ledger.Txn{orig, tx(9, ledger.Refund, "IN", "GBP", 5000, "SHOPCO", "SHOPPING")}, nil,
+		SummaryOptions{Period: march, GroupBy: "merchant"}).Currencies[0]
+	if len(c.Groups) != 1 || c.Groups[0].Total.MinorUnits != 0 || c.Net.MinorUnits != 0 {
+		t.Errorf("%+v net %v", c.Groups, c.Net)
+	}
+}
+
+func TestUnknownMerchantLabel(t *testing.T) {
+	c := Summarise([]ledger.Txn{tx(2, ledger.Spending, "OUT", "GBP", 100, "", "")}, nil,
+		SummaryOptions{Period: march, GroupBy: "merchant"}).Currencies[0]
+	if c.Groups[0].Label != "Unknown" {
+		t.Errorf("%+v", c.Groups)
+	}
+}
+
+func TestIncludeInternalReconciles(t *testing.T) {
+	txns := []ledger.Txn{
+		tx(1, ledger.Spending, "OUT", "GBP", 1000, "A", "GROCERIES"),
+		tx(2, ledger.Internal, "OUT", "GBP", 5000, "SAVINGS", ""),
+	}
+	c := Summarise(txns, nil, SummaryOptions{Period: march, GroupBy: "category", IncludeInternal: true}).Currencies[0]
+	var sum int64
+	for _, g := range c.Groups {
+		sum += g.Total.MinorUnits
+	}
+	if sum != c.Out.MinorUnits || c.Out.MinorUnits != 6000 || len(c.Groups) != 2 {
+		t.Errorf("groups %+v out %v", c.Groups, c.Out)
+	}
+}
+
+func TestCompareMonthAndWeekAlign(t *testing.T) {
+	d := func(y int, m time.Month, day int, v int64) ledger.Txn {
+		l := time.Date(y, m, day, 12, 0, 0, 0, london)
+		return ledger.Txn{FeedItem: starling.FeedItem{Amount: mny("GBP", v), Direction: "OUT"}, Class: ledger.Spending, Local: l}
+	}
+	q1 := Period{From: time.Date(2026, 1, 1, 0, 0, 0, 0, london), To: time.Date(2026, 4, 1, 0, 0, 0, 0, london)}
+	cur := []ledger.Txn{d(2026, 1, 10, 200), d(2026, 2, 10, 300), d(2026, 3, 10, 150)}
+	prev := []ledger.Txn{d(2025, 1, 12, 100), d(2025, 2, 12, 300), d(2025, 3, 12, 300)}
+	c := Summarise(cur, prev, SummaryOptions{Period: q1, GroupBy: "month", Compare: "last-year"}).Currencies[0]
+	if len(c.Groups) != 3 {
+		t.Fatalf("month rows: %+v", c.Groups)
+	}
+	wantPrev := []int64{100, 300, 300}
+	for i, g := range c.Groups {
+		if g.Previous == nil || g.Previous.MinorUnits != wantPrev[i] {
+			t.Errorf("month %d: %+v", i, g)
+		}
+	}
+	if *c.Groups[0].ChangePct != 100 || *c.Groups[2].ChangePct != -50 {
+		t.Errorf("change %v %v", *c.Groups[0].ChangePct, *c.Groups[2].ChangePct)
+	}
+
+	// Weeks: 2 weeks of March 2026 vs the previous 14 days.
+	two := Period{From: time.Date(2026, 3, 2, 0, 0, 0, 0, london), To: time.Date(2026, 3, 16, 0, 0, 0, 0, london)}
+	wcur := []ledger.Txn{d(2026, 3, 3, 400), d(2026, 3, 11, 200)}
+	wprev := []ledger.Txn{d(2026, 2, 17, 100), d(2026, 2, 25, 200)}
+	w := Summarise(wcur, wprev, SummaryOptions{Period: two, GroupBy: "week", Compare: "previous"}).Currencies[0]
+	if len(w.Groups) != 2 || w.Groups[0].Key != "2026-03-02" || w.Groups[0].Previous.MinorUnits != 100 ||
+		w.Groups[1].Previous.MinorUnits != 200 || *w.Groups[0].ChangePct != 300 {
+		t.Errorf("week rows: %+v", w.Groups)
 	}
 }
 

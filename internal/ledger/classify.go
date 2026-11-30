@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -190,18 +191,37 @@ func classify(it starling.FeedItem, r Rules) (Class, string, string) {
 	return Spending, "money out", ""
 }
 
-var processorPrefixes = map[string]bool{"SQ": true, "PAYPAL": true, "TST": true, "SP": true, "IZ": true}
+var (
+	decoratedPrefixRe = regexp.MustCompile(`(?i)^(SQ|PAYPAL|TST|SP|IZ|SUMUP)\s*\*\s*`)
+	starSuffixRe      = regexp.MustCompile(`\s*\*\s*\S+$`)
+)
+
+// referenceLike says whether a trailing token is a processor reference or
+// store number rather than part of a name: letters mixed with digits, or four
+// or more digits. Short numbers ("Studio 54", "Channel 4", "24/7") are kept.
+func referenceLike(tok string) bool {
+	letters, digits := 0, 0
+	for _, r := range tok {
+		switch {
+		case unicode.IsLetter(r):
+			letters++
+		case unicode.IsDigit(r):
+			digits++
+		}
+	}
+	return (letters > 0 && digits > 0) || digits >= 4
+}
 
 // MerchantKey reduces a counterparty name to the form used to group one
-// merchant's transactions: NormName without processor prefixes ("SQ *") and
-// without a trailing reference or store number ("*1A2B3", "0421").
+// merchant's transactions: NormName without a decorated processor prefix
+// ("SQ *", "PAYPAL *") and without a trailing reference ("*1A2B3", "0421").
 func MerchantKey(s string) string {
-	words := strings.Fields(NormName(s))
-	if len(words) > 1 && processorPrefixes[words[0]] {
-		words = words[1:]
+	s = strings.TrimSpace(s)
+	s = decoratedPrefixRe.ReplaceAllString(s, "")
+	s = starSuffixRe.ReplaceAllString(s, "")
+	f := strings.Fields(s)
+	if n := len(f); n > 1 && referenceLike(f[n-1]) {
+		f = f[:n-1]
 	}
-	if n := len(words); n > 1 && strings.IndexFunc(words[n-1], unicode.IsDigit) >= 0 {
-		words = words[:n-1]
-	}
-	return strings.Join(words, " ")
+	return NormName(strings.Join(f, " "))
 }

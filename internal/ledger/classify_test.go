@@ -233,12 +233,21 @@ func TestNormMatchesSynthNorm(t *testing.T) {
 }
 
 func TestMerchantKey(t *testing.T) {
-	for _, n := range []string{"StreamFlix", "SQ *STREAMFLIX", "StreamFlix*1A2B3", "STREAMFLIX 0421", "PAYPAL *StreamFlix"} {
+	for _, n := range []string{"StreamFlix", "SQ *STREAMFLIX", "StreamFlix*1A2B3", "STREAMFLIX 0421", "PAYPAL *StreamFlix", "StreamFlix *1A2B3", "SUMUP *StreamFlix"} {
 		if got := MerchantKey(n); got != "STREAMFLIX" {
 			t.Errorf("MerchantKey(%q) = %q", n, got)
 		}
 	}
-	if got := MerchantKey("7"); got != "7" {
-		t.Errorf("single token changed: %q", got)
+	if got := MerchantKey("TESCO STORES 3012"); got != MerchantKey("Tesco Stores") {
+		t.Errorf("store number kept: %q", got)
+	}
+	distinct := map[string]string{
+		"Studio 54": "STUDIO 54", "Studio 21": "STUDIO 21", "Channel 4": "CHANNEL 4", "Channel 5": "CHANNEL 5",
+		"Formula 1": "FORMULA 1", "ASDA 24/7": "ASDA 24 7", "SP Energy Networks": "SP ENERGY NETWORKS", "7": "7",
+	}
+	for in, want := range distinct {
+		if got := MerchantKey(in); got != want {
+			t.Errorf("MerchantKey(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
