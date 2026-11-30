@@ -140,6 +140,41 @@ func TestPayeesMaskIdentifiersAndOptionalSections(t *testing.T) {
 	}
 }
 
+func TestPayeeEndpointsUsePayeeAccounts(t *testing.T) {
+	// The mock, like Starling, refuses any account in a payee path that is not one of the payee's.
+	h := billsHolders(t, false, func(f *starlingtest.Fixture) {
+		f.Payees[0].Accounts = append(f.Payees[0].Accounts, starling.PayeeAccount{UID: "pa2", Description: "Savings"})
+		f.PayeePayments["p1/pa2"] = []starling.FeedItem{{UID: "x2", Amount: gbpMoney(5000), Reference: "SAVE", TransactionTime: testNow.AddDate(0, 0, -3)}}
+	})
+	var out struct {
+		Payees []struct {
+			RecentPayments    []struct{ Reference string }
+			ScheduledPayments []struct{ Reference string }
+		}
+		Warnings []string
+	}
+	callJSON(t, h, "starling_list_payees", map[string]any{"include_payments": true, "include_scheduled": true}, &out)
+	if len(out.Warnings) > 0 || len(out.Payees) != 1 || len(out.Payees[0].RecentPayments) != 2 || len(out.Payees[0].ScheduledPayments) != 1 {
+		t.Errorf("%+v", out)
+	}
+	var up struct {
+		Accounts []struct {
+			Payments []struct{ Kind, Amount string }
+		}
+		Warnings []string
+	}
+	text := callJSON(t, h, "starling_upcoming_payments", map[string]any{"until": "30-days"}, &up)
+	sched := 0
+	for _, p := range up.Accounts[0].Payments {
+		if p.Kind == "scheduled" && p.Amount == "£900.00" {
+			sched++
+		}
+	}
+	if sched != 1 || strings.Contains(text, "scheduled payments could not be read") {
+		t.Errorf("scheduled %d: %s", sched, text)
+	}
+}
+
 func TestListSpaces(t *testing.T) {
 	var out struct {
 		Accounts []struct {

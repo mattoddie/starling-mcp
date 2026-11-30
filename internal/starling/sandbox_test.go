@@ -13,6 +13,7 @@ package starling_test
 import (
 	"context"
 	"encoding/csv"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -168,16 +169,6 @@ func TestSandboxSmoke(t *testing.T) {
 				}
 			}
 		}
-		for _, p := range payees {
-			sps, err := c.ScheduledPayments(ctx, p.UID, a.UID)
-			soft("GET /api/v2/payees/{uid}/account/{uid}/scheduled-payments", err)
-			for _, sp := range sps {
-				sched.add(true)
-				schedCategory.add(sp.CategoryUID != "")
-			}
-			_, err = c.PayeePayments(ctx, p.UID, a.UID, from)
-			soft("GET /api/v2/payees/{uid}/account/{uid}/payments", err)
-		}
 		ms, err := c.Mandates(ctx, a.UID)
 		soft("GET /api/v2/direct-debit/mandates/account/{uid}", err)
 		for _, m := range ms {
@@ -230,6 +221,21 @@ func TestSandboxSmoke(t *testing.T) {
 			if _, err := c.Attachments(ctx, a.UID, it.CategoryUID, it.UID); err != nil {
 				t.Logf("%s: attachments for one item: %s", prefix, c.Redact(err.Error()))
 			}
+		}
+	}
+
+	// Payee endpoints take the payee's account (payeeAccountUid from the payees
+	// list), not the holder's: Starling answers a holder account with a 403.
+	for _, p := range payees {
+		for _, pa := range p.Accounts {
+			sps, err := c.ScheduledPayments(ctx, p.UID, pa.UID)
+			soft("GET /api/v2/payees/{uid}/account/{payeeAccountUid}/scheduled-payments", err)
+			for _, sp := range sps {
+				sched.add(true)
+				schedCategory.add(sp.CategoryUID != "")
+			}
+			_, err = c.PayeePayments(ctx, p.UID, pa.UID, from)
+			soft("GET /api/v2/payees/{uid}/account/{payeeAccountUid}/payments", err)
 		}
 	}
 
@@ -293,9 +299,11 @@ func exportEndDay(t *testing.T, ctx context.Context, c *starling.Client, a starl
 		t.Errorf("GET /api/v2/accounts/{uid}/feed-export: empty CSV for %s to %s", end.AddDate(0, 0, -3).Format("2006-01-02"), end.Format("2006-01-02"))
 		return
 	}
-	rows, err := csv.NewReader(strings.NewReader(csv_)).ReadAll()
+	rd := csv.NewReader(strings.NewReader(csv_))
+	rd.FieldsPerRecord = -1 // rows may have a different number of fields from the header
+	rows, err := rd.ReadAll()
 	if err != nil || len(rows) < 1 {
-		t.Errorf("GET /api/v2/accounts/{uid}/feed-export: CSV did not parse (%v); first line %q", err, firstLine(csv_))
+		t.Errorf("GET /api/v2/accounts/{uid}/feed-export: CSV did not parse (%s); first line %q", c.Redact(fmt.Sprint(err)), c.Redact(firstLine(csv_)))
 		return
 	}
 	header := rows[0]
@@ -307,7 +315,7 @@ func exportEndDay(t *testing.T, ctx context.Context, c *starling.Client, a starl
 		}
 	}
 	if col < 0 {
-		t.Logf("FINDING feed export end date: no date column in header %q, cannot tell", header)
+		t.Logf("FINDING feed export end date: no date column in header %q, cannot tell", c.Redact(strings.Join(header, ",")))
 		return
 	}
 	layouts := []string{"02/01/2006", "2006-01-02", "2006-01-02T15:04:05Z07:00", "2006-01-02T15:04:05.000Z07:00"}
@@ -329,10 +337,10 @@ func exportEndDay(t *testing.T, ctx context.Context, c *starling.Client, a starl
 			}
 		}
 	}
-	t.Logf("FINDING feed export: header %q, date column %q, date format %q, %d of %d rows parsed", header, header[col], format, parsed, len(rows)-1)
+	t.Logf("FINDING feed export: header %q, date column %q, date format %q, %d of %d rows parsed", c.Redact(strings.Join(header, ",")), header[col], format, parsed, len(rows)-1)
 	switch {
 	case parsed == 0:
-		t.Logf("FINDING feed export end date: no date parsed (first data row %q), cannot tell", firstRow(rows))
+		t.Logf("FINDING feed export end date: no date parsed (first data row %q), cannot tell", c.Redact(strings.Join(firstRow(rows), ",")))
 	case onEnd > 0:
 		t.Logf("FINDING feed export end date is INCLUSIVE: %d rows dated %s when end=%s (the client sends London dates)", onEnd, endDay, endDay)
 	default:

@@ -186,7 +186,7 @@ claude mcp add --transport http starling-dev http://localhost:8080/mcp --header 
 STARLING_SANDBOX_TOKEN=... go test -tags sandbox -v ./internal/starling/
 ```
 
-Without the token the test skips with a message. A wrong assumption fails the test with the endpoint path.
+Without the token the test skips with a message. Only a failure of the calls everything else needs (the token's identity, the accounts and their balances) stops the test. Any other endpoint that errors, and any wrong assumption, is reported as a failure with the endpoint path, and the test carries on, so one run lists every finding. Lines starting `FINDING` record what it learnt about the API, such as whether a feed export's end day is inclusive. The payee endpoints are called once for each of a payee's accounts, with the payee's account UID (`payeeAccountUid`), as the real API requires. Errors and CSV snippets are passed through the client's redaction before they are logged.
 
 **Never commit the token**, and don't paste it into issues or logs. It is a credential even though the sandbox holds fake data.
 

@@ -440,10 +440,12 @@ func (c *Client) Payees(ctx context.Context) ([]Payee, error) {
 	return out, nil
 }
 
-// PayeePayments lists payments to a payee's account made on or after since.
-// Only the fields the endpoint provides are set on each FeedItem.
-func (c *Client) PayeePayments(ctx context.Context, payeeUID, accountUID string, since time.Time) ([]FeedItem, error) {
-	if err := checkUIDs(payeeUID, accountUID); err != nil {
+// PayeePayments lists payments to one of a payee's accounts made on or after
+// since. payeeAccountUID is the payee's account (PayeeAccount.UID, from Payees),
+// not the holder's: Starling refuses a holder account with a 403. Only the
+// fields the endpoint provides are set on each FeedItem.
+func (c *Client) PayeePayments(ctx context.Context, payeeUID, payeeAccountUID string, since time.Time) ([]FeedItem, error) {
+	if err := checkUIDs(payeeUID, payeeAccountUID); err != nil {
 		return nil, err
 	}
 	var w struct {
@@ -457,7 +459,7 @@ func (c *Client) PayeePayments(ctx context.Context, payeeUID, accountUID string,
 		} `json:"payments"`
 	}
 	q := url.Values{"since": {date(since)}}
-	if err := c.Get(ctx, apiPrefix+"/payees/"+payeeUID+"/account/"+accountUID+"/payments", q, &w); err != nil {
+	if err := c.Get(ctx, apiPrefix+"/payees/"+payeeUID+"/account/"+payeeAccountUID+"/payments", q, &w); err != nil {
 		return nil, err
 	}
 	out := make([]FeedItem, 0, len(w.Payments))
@@ -472,9 +474,11 @@ func (c *Client) PayeePayments(ctx context.Context, payeeUID, accountUID string,
 	return out, nil
 }
 
-// ScheduledPayments lists scheduled payments to a payee's account.
-func (c *Client) ScheduledPayments(ctx context.Context, payeeUID, accountUID string) ([]ScheduledPayment, error) {
-	if err := checkUIDs(payeeUID, accountUID); err != nil {
+// ScheduledPayments lists scheduled payments to one of a payee's accounts.
+// payeeAccountUID is the payee's account (PayeeAccount.UID, from Payees), not
+// the holder's: Starling refuses a holder account with a 403.
+func (c *Client) ScheduledPayments(ctx context.Context, payeeUID, payeeAccountUID string) ([]ScheduledPayment, error) {
+	if err := checkUIDs(payeeUID, payeeAccountUID); err != nil {
 		return nil, err
 	}
 	var w struct {
@@ -488,7 +492,7 @@ func (c *Client) ScheduledPayments(ctx context.Context, payeeUID, accountUID str
 			Recurrence  *map[string]any `json:"recurrenceRule"`
 		} `json:"scheduledPayments"`
 	}
-	if err := c.Get(ctx, apiPrefix+"/payees/"+payeeUID+"/account/"+accountUID+"/scheduled-payments", nil, &w); err != nil {
+	if err := c.Get(ctx, apiPrefix+"/payees/"+payeeUID+"/account/"+payeeAccountUID+"/scheduled-payments", nil, &w); err != nil {
 		return nil, err
 	}
 	out := make([]ScheduledPayment, 0, len(w.Scheduled))

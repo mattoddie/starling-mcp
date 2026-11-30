@@ -2,6 +2,7 @@ package starling_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -204,6 +205,17 @@ func TestEndpointsDecode(t *testing.T) {
 		if err != nil || len(s) != 1 || s[0].PayeeName != "Landlord" || s[0].Amount != gbp(80000) || !s[0].Recurring ||
 			!s[0].NextDate.Equal(at("2024-04-01T00:00:00Z")) {
 			t.Errorf("%+v %v", s, err)
+		}
+	})
+	t.Run("payee endpoints refuse the holder's account", func(t *testing.T) {
+		// The path takes the payee's account (payeeAccountUid), as the sandbox showed.
+		_, err := c.PayeePayments(ctx, "payee-1", acct, from)
+		var e *starling.Error
+		if !errors.As(err, &e) || e.Status != 403 || !strings.Contains(err.Error(), "PayeeAccountUid") {
+			t.Errorf("payments: %v", err)
+		}
+		if _, err := c.ScheduledPayments(ctx, "payee-1", acct); !errors.As(err, &e) || e.Status != 403 {
+			t.Errorf("scheduled: %v", err)
 		}
 	})
 	t.Run("cards", func(t *testing.T) {

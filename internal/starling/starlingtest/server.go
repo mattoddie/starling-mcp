@@ -33,9 +33,24 @@ type Fixture struct {
 	StandingOrders  map[string][]starling.StandingOrder  // accountUID/categoryUID
 	Upcoming        map[string][]time.Time               // orderUID
 	Payees          []starling.Payee
-	PayeePayments   map[string][]starling.FeedItem         // payeeUID/accountUID
-	Scheduled       map[string][]starling.ScheduledPayment // payeeUID
+	PayeePayments   map[string][]starling.FeedItem         // payeeUID/payeeAccountUID
+	Scheduled       map[string][]starling.ScheduledPayment // payeeUID (served for each of the payee's accounts)
 	Cards           []starling.Card
+}
+
+// payeeAccount reports whether accountUID is one of the payee's accounts.
+func (f Fixture) payeeAccount(payeeUID, accountUID string) bool {
+	for _, p := range f.Payees {
+		if p.UID != payeeUID {
+			continue
+		}
+		for _, a := range p.Accounts {
+			if a.UID == accountUID {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Server is an httptest.Server serving a Fixture. Use its URL as STARLING_API_URL.
@@ -182,6 +197,10 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			ps = append(ps, map[string]any{"payeeUid": e.UID, "payeeName": e.Name, "payeeType": e.Type, "accounts": accs})
 		}
 		reply(w, 200, map[string]any{"payees": ps})
+	case len(seg) == 5 && seg[0] == "payees" && seg[2] == "account" && (seg[4] == "payments" || seg[4] == "scheduled-payments") && !f.payeeAccount(seg[1], seg[3]):
+		// Like the real API: the account in the path must be one of the payee's
+		// (payeeAccountUid from the payees list), not the holder's.
+		reply(w, 403, map[string]any{"error": "UNAUTHORISED", "error_description": "Unauthorised API Access: requested access to PayeeAccountUid " + seg[3]})
 	case len(seg) == 5 && seg[0] == "payees" && seg[2] == "account" && seg[4] == "payments":
 		since, ok := parseDay(q.Get("since"))
 		if !ok {
@@ -191,7 +210,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		var ps []map[string]any
 		for _, it := range f.PayeePayments[seg[1]+"/"+seg[3]] {
 			if !it.TransactionTime.Before(since) {
-				ps = append(ps, map[string]any{"paymentUid": it.UID, "amount": it.Amount, "paymentAmount": it.Amount,
+				ps = append(ps, map[string]any{"paymentUid": it.UID, "paymentAmount": it.Amount,
 					"reference": it.Reference, "createdAt": stamp(it.TransactionTime), "spendingCategory": it.SpendingCategory})
 			}
 		}
