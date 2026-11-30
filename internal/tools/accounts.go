@@ -57,9 +57,15 @@ func (c *Context) accountView(ctx context.Context, h *Holder, a starling.Account
 		}
 		show := c.Holders.ShowIdentifiers()
 		v.Identifiers = map[string]string{}
-		for k, val := range map[string]string{"accountNumber": id.AccountNumber, "sortCode": id.SortCode, "iban": id.IBAN, "bic": id.BIC} {
+		for k, val := range map[string]string{"accountNumber": id.AccountNumber, "iban": id.IBAN, "bic": id.BIC} {
 			if val != "" {
 				v.Identifiers[k] = mask(val, show)
+			}
+		}
+		if id.SortCode != "" {
+			v.Identifiers["sortCode"] = id.SortCode
+			if !show {
+				v.Identifiers["sortCode"] = "••-••-••"
 			}
 		}
 	}
@@ -127,7 +133,7 @@ func registerAccounts(c *Context) {
 
 	add(c, Def{Toolset: "accounts", Name: "starling_list_cards", Title: "Starling cards", Idempotent: true, Gate: Read,
 		Description: "A holder's payment cards: the last four digits, whether each is enabled and which uses (contactless, online, ATM...) are switched on."},
-		func(ctx context.Context, in HolderArgs) (any, error) {
+		func(ctx context.Context, in HolderOnly) (any, error) {
 			h, err := c.Holders.Get(in.Holder)
 			if err != nil {
 				return nil, err
@@ -151,7 +157,7 @@ func registerAccounts(c *Context) {
 
 	add(c, Def{Toolset: "accounts", Name: "starling_get_token_info", Title: "Starling token info", Idempotent: true, Gate: Read,
 		Description: "What a holder's access token is allowed to do (its scopes), when it expires, and a warning if it can do more than read. The token itself is never shown."},
-		func(ctx context.Context, in HolderArgs) (any, error) {
+		func(ctx context.Context, in HolderOnly) (any, error) {
 			h, err := c.Holders.Get(in.Holder)
 			if err != nil {
 				return nil, err

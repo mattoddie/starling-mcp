@@ -16,7 +16,7 @@ import (
 
 // MaxWindow is the longest span of transactions one request may ask for. The
 // feed cache and the balance reconstruction do not bound a request themselves.
-const MaxWindow = 6 * 365 * 24 * time.Hour
+const maxWindowYears = 6
 
 // Holders are the configured account holders, each with its own client and feed cache.
 type Holders struct {
@@ -205,12 +205,14 @@ func (x *Holder) matchesOf(ctx context.Context) ([]config.AccountMatch, error) {
 // Rules builds the classifier's rules for this holder. Every other configured
 // holder is listed with its name, type and account identifiers (one extra, cached
 // call each) so pay between a personal and a business holder is recognised. A
-// holder that cannot be read is left out rather than failing the request.
-func (x *Holder) Rules(ctx context.Context) (ledger.Rules, error) {
+// holder that cannot be read is left out, with a warning, rather than failing
+// the request.
+func (x *Holder) Rules(ctx context.Context) (ledger.Rules, []string, error) {
 	info, err := x.load(ctx)
 	if err != nil {
-		return ledger.Rules{}, err
+		return ledger.Rules{}, nil, err
 	}
+	var warnings []string
 	r := ledger.Rules{
 		HolderType: info.holder.Type, HolderName: info.name,
 		OwnAccounts: x.cfg.OwnAccounts, CompanyAccounts: x.cfg.CompanyAccounts,
@@ -228,40 +230,42 @@ func (x *Holder) Rules(ctx context.Context) (ledger.Rules, error) {
 		}
 		o := x.all.byName[name]
 		oi, err := o.load(ctx)
-		if err != nil {
-			continue
+		if err == nil {
+			var ms []config.AccountMatch
+			if ms, err = o.matchesOf(ctx); err == nil {
+				r.OtherHolders = append(r.OtherHolders, ledger.OtherHolder{Name: oi.name, Type: oi.holder.Type, Matches: ms})
+			}
 		}
-		ms, err := o.matchesOf(ctx)
 		if err != nil {
-			ms = nil
+			warnings = append(warnings, fmt.Sprintf("owner-pay classification may be incomplete: holder %q could not be read (%s)", name, x.all.Redact(err.Error())))
 		}
-		r.OtherHolders = append(r.OtherHolders, ledger.OtherHolder{Name: oi.name, Type: oi.holder.Type, Matches: ms})
 	}
-	return r, nil
+	return r, warnings, nil
 }
 
 // Txns returns the classified transactions in [from, to) of one account (a UID
 // or name) or of all the holder's accounts when account is empty. Each account's
 // main feed and its spending spaces' feeds are included. A window longer than
-// six years is refused.
-func (x *Holder) Txns(ctx context.Context, account string, from, to time.Time) ([]ledger.Txn, error) {
-	if to.Sub(from) > MaxWindow {
-		return nil, fmt.Errorf("the period is too long: ask for at most 6 years at a time")
+// six years is refused. The warnings say what could not be taken into account,
+// such as another holder that could not be read; tools include them in results.
+func (x *Holder) Txns(ctx context.Context, account string, from, to time.Time) ([]ledger.Txn, []string, error) {
+	if to.After(from.AddDate(maxWindowYears, 0, 0)) {
+		return nil, nil, fmt.Errorf("the period is too long: ask for at most 6 years at a time")
 	}
 	accts, err := x.Select(ctx, account)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	rules, err := x.Rules(ctx)
+	rules, warnings, err := x.Rules(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var out []ledger.Txn
 	for _, a := range accts {
 		cats := []string{a.DefaultCategory}
 		spaces, err := x.Spaces(ctx, a.UID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, sp := range spaces {
 			if sp.Kind == "spending" {
@@ -271,7 +275,7 @@ func (x *Holder) Txns(ctx context.Context, account string, from, to time.Time) (
 		for _, cat := range cats {
 			items, err := x.cache.Items(ctx, x.client, a.UID, cat, from, to)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			out = append(out, ledger.Classify(items, ledger.Account{UID: a.UID, Name: a.Name}, rules)...)
 		}
@@ -282,7 +286,7 @@ func (x *Holder) Txns(ctx context.Context, account string, from, to time.Time) (
 		}
 		return out[i].UID < out[j].UID
 	})
-	return out, nil
+	return out, warnings, nil
 }
 
 // writeScope reports whether an access token scope can change something.
@@ -292,7 +296,7 @@ func writeScope(s string) bool {
 			return true
 		}
 	}
-	for _, prefix := range []string{"pay-local", "savings-goal-transfer", "payee:create"} {
+	for _, prefix := range []string{"pay-local", "savings-goal-transfer"} {
 		if strings.HasPrefix(s, prefix) {
 			return true
 		}
@@ -316,14 +320,24 @@ func scopeWarning(holder string, scopes []string) string {
 // CheckScopes returns a warning for every holder whose token can do more than
 // read, and for every token that could not be checked. It never fails.
 func (h *Holders) CheckScopes(ctx context.Context) []string {
+	res := make([]string, len(h.names))
+	var wg sync.WaitGroup
+	for i, name := range h.names {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			id, err := h.byName[name].client.Identity(ctx)
+			if err != nil {
+				res[i] = fmt.Sprintf("holder %q: could not check the token's scopes: %s", name, h.Redact(err.Error()))
+				return
+			}
+			res[i] = scopeWarning(name, id.Scopes)
+		}()
+	}
+	wg.Wait()
 	var out []string
-	for _, name := range h.names {
-		id, err := h.byName[name].client.Identity(ctx)
-		if err != nil {
-			out = append(out, fmt.Sprintf("holder %q: could not check the token's scopes: %v", name, err))
-			continue
-		}
-		if w := scopeWarning(name, id.Scopes); w != "" {
+	for _, w := range res {
+		if w != "" {
 			out = append(out, w)
 		}
 	}
@@ -334,4 +348,9 @@ func (h *Holders) CheckScopes(ctx context.Context) []string {
 type HolderArgs struct {
 	Holder  string `json:"holder,omitempty" jsonschema:"Which configured account holder (default: default)"`
 	Account string `json:"account,omitempty" jsonschema:"Account name or UID (default: all of the holder's accounts)"`
+}
+
+// HolderOnly selects a holder for the tools that are not about one account.
+type HolderOnly struct {
+	Holder string `json:"holder,omitempty" jsonschema:"Which configured account holder (default: default)"`
 }

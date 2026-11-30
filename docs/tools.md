@@ -63,7 +63,6 @@ What a holder's access token is allowed to do (its scopes), when it expires, and
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `account` | string |  | Account name or UID (default: all of the holder's accounts) |
 | `holder` | string |  | Which configured account holder (default: default) |
 
 ### starling_list_cards
@@ -74,7 +73,6 @@ A holder's payment cards: the last four digits, whether each is enabled and whic
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `account` | string |  | Account name or UID (default: all of the holder's accounts) |
 | `holder` | string |  | Which configured account holder (default: default) |
 
 ## transactions

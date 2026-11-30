@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -116,7 +118,7 @@ func TestIdentifiersMasked(t *testing.T) {
 		if show != has {
 			t.Errorf("show=%v but full account number present=%v: %s", show, has, text)
 		}
-		if !show && (!strings.Contains(text, "••••0607") || strings.Contains(text, "010203")) {
+		if !show && (!strings.Contains(text, "••••0607") || strings.Contains(text, "010203") || !strings.Contains(text, "••-••-••")) {
 			t.Errorf("masked output: %s", text)
 		}
 	}
@@ -194,9 +196,12 @@ func TestListCards(t *testing.T) {
 func TestRulesIncludeOtherHolders(t *testing.T) {
 	h, _ := testHolders(t, false)
 	d, _ := h.Get("default")
-	r, err := d.Rules(context.Background())
+	r, warns, err := d.Rules(context.Background())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(warns) != 0 {
+		t.Errorf("warnings: %v", warns)
 	}
 	if r.HolderType != "INDIVIDUAL" || r.HolderName != "J SMITH" || len(r.OtherHolders) != 1 {
 		t.Fatalf("rules: %+v", r)
@@ -213,7 +218,7 @@ func TestRulesIncludeOtherHolders(t *testing.T) {
 func TestTxnsIncludeSpendingSpacesAndBoundWindow(t *testing.T) {
 	h, _ := testHolders(t, false)
 	d, _ := h.Get("default")
-	txns, err := d.Txns(context.Background(), "", synthFrom, synthTo)
+	txns, _, err := d.Txns(context.Background(), "", synthFrom, synthTo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,10 +237,10 @@ func TestTxnsIncludeSpendingSpacesAndBoundWindow(t *testing.T) {
 	if main == 0 || billsPot == 0 {
 		t.Errorf("main %d, bills pot %d", main, billsPot)
 	}
-	if _, err := d.Txns(context.Background(), "Personal", time.Date(2015, 1, 1, 0, 0, 0, 0, time.UTC), synthTo); err == nil || !strings.Contains(err.Error(), "6 years") {
+	if _, _, err := d.Txns(context.Background(), "Personal", time.Date(2015, 1, 1, 0, 0, 0, 0, time.UTC), synthTo); err == nil || !strings.Contains(err.Error(), "6 years") {
 		t.Errorf("long window accepted: %v", err)
 	}
-	if _, err := d.Txns(context.Background(), "nope", synthFrom, synthTo); err == nil {
+	if _, _, err := d.Txns(context.Background(), "nope", synthFrom, synthTo); err == nil {
 		t.Error("unknown account accepted")
 	}
 }
@@ -244,5 +249,70 @@ func TestAuditScrubRedactsEveryToken(t *testing.T) {
 	h, _ := testHolders(t, false)
 	if got := h.Redact("a personal-token-0123456789 b business-token-0123456789"); strings.Contains(got, "token-0123") {
 		t.Errorf("redact: %s", got)
+	}
+}
+
+func TestRulesWarnWhenAnotherHolderCannotBeRead(t *testing.T) {
+	p := synth.Generate(1, synth.Personal, synthFrom, synthTo)
+	ps := starlingtest.New(t, fixtureFrom(p, "INDIVIDUAL", "010203", "04050607"))
+	denied := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) }))
+	t.Cleanup(denied.Close)
+	cfg := config.Starling{APIURL: ps.URL, Timeout: 5 * time.Second, CacheTTL: time.Minute,
+		Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}, {Name: "business", Token: "business-token-0123456789"}}}
+	h := NewHolders(cfg)
+	cfg2 := cfg
+	cfg2.APIURL = denied.URL
+	h.byName["business"].client = starling.New(cfg.Holders[1], cfg2)
+	d, _ := h.Get("default")
+	txns, warns, err := d.Txns(context.Background(), "", synthFrom, synthTo)
+	if err != nil || len(txns) == 0 {
+		t.Fatalf("txns: %d %v", len(txns), err)
+	}
+	if len(warns) != 1 || !strings.Contains(warns[0], `owner-pay classification may be incomplete: holder "business" could not be read`) || strings.Contains(warns[0], "business-token") {
+		t.Errorf("warnings: %v", warns)
+	}
+}
+
+func TestTxnsClassifySpaceLegsAndSkipSavingsGoals(t *testing.T) {
+	at := func(d int) time.Time { return time.Date(2026, 5, d, 10, 0, 0, 0, time.UTC) }
+	gbp := func(v int64) starling.Money { return starling.Money{Currency: "GBP", MinorUnits: v} }
+	item := func(uid, cat, dir, source, cpType, cpUID string, day int) starling.FeedItem {
+		return starling.FeedItem{UID: uid, CategoryUID: cat, Direction: dir, Source: source, Status: "SETTLED", Amount: gbp(1000),
+			CounterPartyType: cpType, CounterPartyUID: cpUID, CounterPartyName: "X", TransactionTime: at(day)}
+	}
+	f := starlingtest.Fixture{
+		Holder: starling.AccountHolder{UID: "h", Type: "INDIVIDUAL"}, Name: "J SMITH",
+		Accounts: []starling.Account{{UID: "acc", Name: "Personal", Currency: "GBP", DefaultCategory: "main"}},
+		Spaces:   map[string][]starling.Space{"acc": {{UID: "bills", Name: "Bills Pot", Kind: "spending", Category: "bills"}, {UID: "goal", Name: "Holiday", Kind: "savings", Category: "goal"}}},
+		Feed: map[string][]starling.FeedItem{
+			"acc/main":  {item("out-leg", "main", "OUT", "INTERNAL_TRANSFER", "CATEGORY", "bills", 3)},
+			"acc/bills": {item("in-leg", "bills", "IN", "INTERNAL_TRANSFER", "CATEGORY", "main", 3), item("spend", "bills", "OUT", "MASTER_CARD", "MERCHANT", "m1", 5)},
+			"acc/goal":  {item("goal-leg", "goal", "IN", "INTERNAL_TRANSFER", "CATEGORY", "main", 3)},
+		},
+	}
+	srv := starlingtest.New(t, f)
+	h := NewHolders(config.Starling{APIURL: srv.URL, Timeout: time.Second, CacheTTL: time.Minute, Holders: []config.Holder{{Name: "default", Token: "personal-token-0123456789"}}})
+	d, _ := h.Get("default")
+	txns, warns, err := d.Txns(context.Background(), "Personal", at(1), at(20))
+	if err != nil || len(warns) != 0 {
+		t.Fatalf("txns: %v %v", err, warns)
+	}
+	got := map[string]string{}
+	for _, x := range txns {
+		got[x.UID] = string(x.Class)
+	}
+	want := map[string]string{"out-leg": "internal", "in-leg": "internal", "spend": "spending"}
+	if len(got) != len(want) {
+		t.Fatalf("txns: %v", got)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: %q, want %q (%v)", k, got[k], v, got)
+		}
+	}
+	for _, r := range srv.Requests() {
+		if strings.Contains(r, "/category/goal") {
+			t.Errorf("savings goal feed fetched: %s", r)
+		}
 	}
 }

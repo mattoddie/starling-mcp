@@ -70,12 +70,15 @@ func serve() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	holders := tools.NewHolders(cfg.Starling)
-	// A token that can do more than read is worth a warning, never a failure.
-	checkCtx, cancelCheck := context.WithTimeout(ctx, 15*time.Second)
-	for _, w := range holders.CheckScopes(checkCtx) {
-		log.Print("starling-mcp: WARNING: ", holders.Redact(w))
-	}
-	cancelCheck()
+	// A token that can do more than read is worth a warning, never a failure,
+	// and the check never delays the server starting.
+	go func() {
+		checkCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		for _, w := range holders.CheckScopes(checkCtx) {
+			log.Print("starling-mcp: WARNING: ", holders.Redact(w))
+		}
+	}()
 	server := tools.NewServer(holders, cfg.Tools, nil)
 	if cfg.Transport == "stdio" {
 		err := server.Run(ctx, &mcp.StdioTransport{})
