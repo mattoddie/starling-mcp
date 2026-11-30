@@ -303,7 +303,7 @@ func (c *Context) spendingSummary(ctx context.Context, in summaryIn) (any, error
 
 func streamRow(r analysis.Recurring) map[string]any {
 	row := map[string]any{"counterparty": r.Counterparty, "interval": r.Interval, "typical": money(r.Typical), "last": money(r.Last),
-		"lastDate": ukDate(r.LastDate), "yearlyCost": money(r.YearlyCost), "payments": r.Count, "kind": r.Kind,
+		"lastDate": ukDate(r.LastDate), "yearlyCost": money(r.YearlyCost), "payments": r.Count, "kind": r.Kind, "class": string(r.Class),
 		"status": r.Status, "confidence": r.Confidence, "evidence": r.Evidence}
 	if !r.NextExpected.IsZero() && r.Status != "stopped" {
 		row["nextExpected"] = ukDate(r.NextExpected)
@@ -348,7 +348,9 @@ func (c *Context) findRecurring(ctx context.Context, in recurringIn) (any, error
 	}
 	all := analysis.FindRecurring(txns, now, dir)
 	rows := make([]map[string]any, 0, len(all))
-	yearly := []starling.Money{}
+	// Moves to your own accounts and owner pay are not costs: they are totalled apart.
+	yearly, internal, owner := []starling.Money{}, []starling.Money{}, []starling.Money{}
+	nInternal, nOwner := 0, 0
 	hidden := 0
 	for _, r := range all {
 		if status != "" && r.Status != status {
@@ -356,13 +358,35 @@ func (c *Context) findRecurring(ctx context.Context, in recurringIn) (any, error
 			continue
 		}
 		rows = append(rows, streamRow(r))
-		if r.Status != "stopped" {
+		if r.Status == "stopped" {
+			continue
+		}
+		switch r.Class {
+		case ledger.Internal:
+			internal = append(internal, r.YearlyCost)
+			nInternal++
+		case ledger.OwnerPay:
+			owner = append(owner, r.YearlyCost)
+			nOwner++
+		default:
 			yearly = append(yearly, r.YearlyCost)
 		}
 	}
 	out := map[string]any{"direction": dir, "historyDays": days, "streams": rows, "yearlyTotalActive": totalsByCurrency(yearly)}
+	excluded := []map[string]any{}
+	if nInternal > 0 {
+		out["yearlyInternalActive"] = totalsByCurrency(internal)
+		excluded = append(excluded, map[string]any{"what": "Active streams moving money between your own accounts (class internal), not in yearlyTotalActive: see yearlyInternalActive", "count": nInternal})
+	}
+	if nOwner > 0 {
+		out["yearlyOwnerPayActive"] = totalsByCurrency(owner)
+		excluded = append(excluded, map[string]any{"what": "Active owner pay streams (salary, dividends or drawings; class owner_pay), not in yearlyTotalActive: see yearlyOwnerPayActive", "count": nOwner})
+	}
 	if hidden > 0 {
-		out["excluded"] = []map[string]any{{"what": fmt.Sprintf("Streams whose status is not %s", status), "count": hidden}}
+		excluded = append(excluded, map[string]any{"what": fmt.Sprintf("Streams whose status is not %s", status), "count": hidden})
+	}
+	if len(excluded) > 0 {
+		out["excluded"] = excluded
 	}
 	switch {
 	case len(all) == 0:
@@ -862,7 +886,7 @@ func registerInsights(c *Context) {
 		c.spendingSummary)
 
 	add(c, Def{Toolset: "insights", Name: "starling_find_recurring", Title: "Starling recurring payments", Idempotent: true, Gate: Read,
-		Description: "Use for questions like \"what subscriptions am I paying?\" or \"has anything gone up in price?\". Finds subscriptions, bills, standing orders and other regular payments from the transaction history: how often, how much, when next, the yearly cost, and any price rises (prices in the currency they are set in). Each stream has a status (active, new or stopped) and a confidence. A stream needs at least 3 payments (2 for quarterly or annual)."},
+		Description: "Use for questions like \"what subscriptions am I paying?\" or \"has anything gone up in price?\". Finds subscriptions, bills, standing orders and other regular payments from the transaction history: how often, how much, when next, the yearly cost, and any price rises (prices in the currency they are set in). Each stream has a status (active, new or stopped), a class and a confidence. yearlyTotalActive adds up the active streams' yearly cost, leaving out moves to your own accounts (class internal, such as an ISA) and owner pay, which are totalled apart in yearlyInternalActive and yearlyOwnerPayActive. A stream needs at least 3 payments (2 for quarterly or annual)."},
 		c.findRecurring)
 
 	add(c, Def{Toolset: "insights", Name: "starling_upcoming_payments", Title: "Starling upcoming payments", Idempotent: true, Gate: Read,

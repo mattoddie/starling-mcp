@@ -399,6 +399,61 @@ func TestIncomeOwnerPayBalanceUnusualMatchAnalysis(t *testing.T) {
 	}
 }
 
+func TestFindRecurringTotalsSpendingOnly(t *testing.T) {
+	h := insightHolders(t, synth.Personal, "INDIVIDUAL", nil)
+	hold, _ := h.Get("")
+	// The synthetic £500 a month ISA transfer goes to J SMITH at 09-09-09 12121212.
+	hold.cfg.OwnAccounts = []config.AccountMatch{{SortCode: "090909", AccountNumber: "12121212"}}
+	today := ukToday(testNow)
+	txns, _, err := hold.Txns(context.Background(), "", today.AddDate(0, 0, -548), today.AddDate(0, 0, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spend, internal []starling.Money
+	for _, r := range analysis.FindRecurring(txns, testNow, "out") {
+		switch {
+		case r.Status == "stopped":
+		case r.Class == ledger.Internal:
+			internal = append(internal, r.YearlyCost)
+		case r.Class != ledger.OwnerPay:
+			spend = append(spend, r.YearlyCost)
+		}
+	}
+	var out struct {
+		Streams []struct {
+			Counterparty, Kind, Class, Status, YearlyCost string
+		}
+		YearlyTotalActive    map[string]string
+		YearlyInternalActive map[string]string
+		Excluded             []struct {
+			What  string
+			Count int
+		}
+	}
+	callJSON(t, h, "starling_find_recurring", nil, &out)
+	isa := false
+	for _, s := range out.Streams {
+		if s.Counterparty == "J SMITH" && s.Class == "internal" && s.YearlyCost == "£6,000.00" {
+			isa = true
+		}
+		if s.Class == "" {
+			t.Errorf("stream without a class: %+v", s)
+		}
+	}
+	if !isa {
+		t.Fatalf("no internal ISA stream: %+v", out.Streams)
+	}
+	if len(internal) == 0 || out.YearlyInternalActive["GBP"] != totalsByCurrency(internal)["GBP"] {
+		t.Errorf("yearlyInternalActive %v, want %v", out.YearlyInternalActive, totalsByCurrency(internal))
+	}
+	if out.YearlyTotalActive["GBP"] != totalsByCurrency(spend)["GBP"] {
+		t.Errorf("yearlyTotalActive %v, want %v (spending streams only)", out.YearlyTotalActive, totalsByCurrency(spend))
+	}
+	if len(out.Excluded) != 1 || !strings.Contains(out.Excluded[0].What, "own accounts") {
+		t.Errorf("excluded %+v", out.Excluded)
+	}
+}
+
 func TestUpcomingForecastsMainBalanceOnly(t *testing.T) {
 	var billsCat string
 	h := insightHolders(t, synth.Personal, "INDIVIDUAL", func(g *synth.Generated, f *starlingtest.Fixture) {

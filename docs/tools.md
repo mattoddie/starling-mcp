@@ -165,7 +165,7 @@ Use for questions like "how low did my balance get?" or "what's my usual balance
 
 🟢 read
 
-Use for questions like "what subscriptions am I paying?" or "has anything gone up in price?". Finds subscriptions, bills, standing orders and other regular payments from the transaction history: how often, how much, when next, the yearly cost, and any price rises (prices in the currency they are set in). Each stream has a status (active, new or stopped) and a confidence. A stream needs at least 3 payments (2 for quarterly or annual).
+Use for questions like "what subscriptions am I paying?" or "has anything gone up in price?". Finds subscriptions, bills, standing orders and other regular payments from the transaction history: how often, how much, when next, the yearly cost, and any price rises (prices in the currency they are set in). Each stream has a status (active, new or stopped), a class and a confidence. yearlyTotalActive adds up the active streams' yearly cost, leaving out moves to your own accounts (class internal, such as an ISA) and owner pay, which are totalled apart in yearlyInternalActive and yearlyOwnerPayActive. A stream needs at least 3 payments (2 for quarterly or annual).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
