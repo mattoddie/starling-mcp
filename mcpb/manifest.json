@@ -38,6 +38,10 @@
   },
   "tools": [
     {
+      "name": "starling_export_transactions",
+      "description": "Exports one account's statement for a period as CSV text, as Starling produces it. Output over 1 MiB is cut at a line boundary with a note."
+    },
+    {
       "name": "starling_get_account",
       "description": "One account's balances, bank identifiers (masked unless the server shows them) and Spaces. Without an account, every account of the holder."
     },
@@ -50,8 +54,16 @@
       "description": "What a holder's access token is allowed to do (its scopes), when it expires, and a warning if it can do more than read. The token itself is never shown."
     },
     {
+      "name": "starling_get_transaction",
+      "description": "One transaction in full: its fields and classification, plus card payment (Mastercard) details and attachments where the token's scopes allow, otherwise a note saying what is missing. Receipts are not fetched; has_receipt says whether one exists."
+    },
+    {
       "name": "starling_list_cards",
       "description": "A holder's payment cards: the last four digits, whether each is enabled and which uses (contactless, online, ATM...) are switched on."
+    },
+    {
+      "name": "starling_list_transactions",
+      "description": "Lists transactions of a holder's accounts (main account and spending spaces) for a period, newest first, with filters. Each row has its class (spending, income, internal, owner_pay, refund or ignored) and the reason for it, which explain what totals count. Output is {total, returned, items}; page with limit and offset. Amounts are in the account currency; amount filters compare size, not sign."
     }
   ],
   "tools_generated": true,

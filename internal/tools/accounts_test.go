@@ -170,7 +170,7 @@ func TestUnknownHolderListsNames(t *testing.T) {
 
 func TestAccountsToolsReadOnly(t *testing.T) {
 	h, _ := testHolders(t, false)
-	tl := toolNames(t, connect(t, NewServer(h, config.AllTools(), nil)))
+	tl := toolNames(t, connect(t, NewServer(h, config.Tools{Toolsets: map[string]bool{"accounts": true}}, nil)))
 	if len(tl) != 4 {
 		t.Fatalf("tools: %v", tl)
 	}
