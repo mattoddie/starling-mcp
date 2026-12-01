@@ -19,6 +19,13 @@ type prompt struct {
 // promptNow is the clock for prompts that compute dates; tests replace it.
 var promptNow = time.Now
 
+// FixPromptClock makes prompts compute their dates from t instead of today.
+// The MCP Bundle manifest generator uses it so the manifest, which shows each
+// prompt's text, doesn't change every time a month ends.
+func FixPromptClock(t time.Time) {
+	promptNow = func() time.Time { return t }
+}
+
 // monthsRange is the n whole months ending on the last day of the previous
 // month (UK dates), as YYYY-MM-DD..YYYY-MM-DD.
 func monthsRange(n int, now time.Time) string {
