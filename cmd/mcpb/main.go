@@ -169,6 +169,10 @@ func generate(m *object) (int, int, error) {
 	if err != nil {
 		return 0, 0, fmt.Errorf("the manifest's default settings don't start the server: %w", err)
 	}
+	// Prompts that compute dates use a fixed day, so the manifest only changes
+	// when a prompt does. Clients ask the server for the prompt itself, which
+	// uses today's date.
+	tools.FixPromptClock(time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC))
 	server := tools.NewServer(tools.NewHolders(cfg.Starling), cfg.Tools, nil)
 	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()
