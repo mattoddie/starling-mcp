@@ -5,6 +5,7 @@ import { DESCRIPTION as description } from "../lib/llms";
 
 const GITHUB = "https://github.com/mattoddie/starling-mcp";
 const title = "starling-mcp: Starling Bank MCP server for AI assistants";
+const VIDEO = { id: "BbXaNKB8BQg", title: "Talk to your money with AI: the starling-mcp trailer", seconds: 71 };
 
 // The page borrows from the banking halls of old: a vault door, brass plates, marble, columns and a
 // ledger, on a dark modern page. Every figure on it is made up except the tool, toolset and prompt
@@ -148,6 +149,20 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
         runtimePlatform: ["macOS", "Linux", "Windows", "Docker"],
         author: { "@type": "Person", name: "Matt Oddie", url: "https://mattoddie.dev/" },
         isPartOf: { "@type": "WebSite", name: "MCP servers by Matt Oddie", url: "https://mcp.mattoddie.dev/" },
+      })}
+    />
+    <script
+      type="application/ld+json"
+      set:html={JSON.stringify({
+        "@context": "https://schema.org",
+        "@type": "VideoObject",
+        name: VIDEO.title,
+        description: "Ask your bank account questions in plain English, and get answers with the sums already done.",
+        thumbnailUrl: new URL("/trailer-poster.jpg", Astro.site).href,
+        uploadDate: "2026-12-02",
+        duration: `PT${Math.floor(VIDEO.seconds / 60)}M${VIDEO.seconds % 60}S`,
+        embedUrl: `https://www.youtube-nocookie.com/embed/${VIDEO.id}`,
+        contentUrl: `https://www.youtube.com/watch?v=${VIDEO.id}`,
       })}
     />
 
@@ -336,6 +351,21 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
           <div><dt>Image size</dt><dd>~20 MB</dd></div>
           <div class="nil"><dt>Write tools</dt><dd>{totals.write}</dd></div>
         </dl>
+      </section>
+
+      <!-- Trailer: a poster that links to YouTube, swapped for the player on click so nothing loads from YouTube until then -->
+      <section class="section wrap" aria-labelledby="trailer-h">
+        <header class="sec-head center">
+          <p class="kicker">See it in action</p>
+          <h2 id="trailer-h">Five questions. The sums already done.</h2>
+        </header>
+        <div class="trailer">
+          <a class="trailer-play" href={`https://www.youtube.com/watch?v=${VIDEO.id}`} data-video={VIDEO.id} data-title={VIDEO.title}>
+            <img src="/trailer-poster.jpg" width="1280" height="720" alt="" loading="lazy" decoding="async" />
+            <span class="trailer-btn" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" /></svg></span>
+            <span class="trailer-label">Play the trailer <span>1:11</span></span>
+          </a>
+        </div>
       </section>
 
       <!-- Examples: the ledger -->
@@ -725,6 +755,21 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
     </footer>
 
     <script>
+      // Trailer: swap the poster for the YouTube player (privacy-enhanced mode) when it's clicked.
+      for (const link of document.querySelectorAll<HTMLAnchorElement>("a.trailer-play")) {
+        link.addEventListener("click", (e) => {
+          e.preventDefault();
+          const frame = document.createElement("iframe");
+          frame.src = `https://www.youtube-nocookie.com/embed/${link.dataset.video}?autoplay=1&rel=0`;
+          frame.title = link.dataset.title ?? "Video";
+          frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+          frame.allowFullscreen = true;
+          frame.referrerPolicy = "strict-origin-when-cross-origin";
+          link.replaceWith(frame);
+          frame.focus();
+        });
+      }
+
       // Copy buttons
       for (const btn of document.querySelectorAll<HTMLButtonElement>("button.copy")) {
         btn.addEventListener("click", async () => {
@@ -1005,6 +1050,34 @@ const barcode = Array.from({ length: 46 }, (_, i) => 1 + ((i * 7 + (i % 3) * 5) 
 
       /* Sections */
       .section { padding: 112px 0 0; }
+      .trailer {
+        position: relative; max-width: 960px; margin: 0 auto; aspect-ratio: 16 / 9; overflow: hidden;
+        border: 1px solid var(--gold-line); border-radius: var(--radius); background: var(--bg-2);
+        box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55), 0 0 0 5px var(--bg), 0 0 0 6px var(--gold-faint), 0 0 80px rgba(214, 176, 106, 0.1);
+      }
+      .trailer iframe, .trailer-play, .trailer-play img { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+      .trailer-play { display: block; color: var(--ivory); text-decoration: none; }
+      .trailer-play img { object-fit: cover; transition: transform 0.6s ease, filter 0.3s ease; }
+      .trailer-play:hover img, .trailer-play:focus-visible img { transform: scale(1.02); filter: brightness(0.85); }
+      .trailer-btn {
+        position: absolute; left: 62%; top: 24%; width: 84px; height: 84px; margin: -42px 0 0 -42px; /* in the empty dark between the title and the vault door, clear of the headline */
+        display: grid; place-items: center; border-radius: 50%; color: var(--bg);
+        background: var(--brass);
+        box-shadow: 0 0 0 8px rgba(10, 14, 12, 0.55), 0 0 0 9px var(--gold-line), 0 12px 40px rgba(0, 0, 0, 0.6);
+        transition: transform 0.2s ease;
+      }
+      .trailer-btn svg { margin-left: 4px; }
+      .trailer-play:hover .trailer-btn, .trailer-play:focus-visible .trailer-btn { transform: scale(1.08); }
+      .trailer-label {
+        position: absolute; left: 58%; bottom: 5%; padding: 8px 16px; border-radius: var(--radius);
+        background: rgba(10, 14, 12, 0.8); border: 1px solid var(--gold-line); font: 600 12.5px var(--engraved); letter-spacing: 0.14em; text-transform: uppercase;
+      }
+      .trailer-label span { color: var(--gold); font: 500 13px var(--mono); letter-spacing: 0; margin-left: 8px; }
+      @media (max-width: 640px) {
+        .trailer-btn { left: 60%; top: 29%; width: 56px; height: 56px; margin: -28px 0 0 -28px; box-shadow: 0 0 0 5px rgba(10, 14, 12, 0.55), 0 0 0 6px var(--gold-line), 0 8px 24px rgba(0, 0, 0, 0.6); }
+        .trailer-btn svg { width: 22px; height: 22px; }
+        .trailer-label { display: none; }
+      }
       .sec-head { max-width: 46em; margin-bottom: 40px; }
       .sec-head.center { text-align: center; margin-inline: auto; }
       .sec-head.center .kicker { justify-content: center; }
