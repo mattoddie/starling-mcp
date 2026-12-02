@@ -17,6 +17,10 @@ An open-source, read-only [Model Context Protocol](https://modelcontextprotocol.
 
 [Quick start](#quick-start) · [Documentation](https://starling-mcp.mattoddie.dev/docs/) · [Tool reference](docs/tools.md) · [Contributing](CONTRIBUTING.md)
 
+<a href="https://www.youtube.com/watch?v=BbXaNKB8BQg"><img src="docs/assets/trailer.jpg" alt="Watch the starling-mcp trailer on YouTube (1:11)" width="640"></a>
+
+▶️ **[Watch the one-minute trailer](https://www.youtube.com/watch?v=BbXaNKB8BQg)**
+
 </div>
 
 > [!NOTE]
