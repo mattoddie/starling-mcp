@@ -6,6 +6,10 @@ For starling-mcp, the "public API" is the set of tool names, their arguments, th
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-12
+
+A patch release with Go 1.27.5's security fixes and an MCP Go SDK fix for integer arguments. starling-mcp still has 19 tools, all read-only, and 5 prompts.
+
 ### Fixed
 
 - Integer arguments written as `3.0` or `1e2` are accepted again. Updated the official MCP Go SDK to 1.9.1, which fixes this regression from 1.9.0.
@@ -52,7 +56,8 @@ The first release: an unofficial, read-only MCP server for Starling Bank with 19
 - Safety: a start-up warning for tokens that can do more than read, identifiers masked as `••••1234` unless `STARLING_SHOW_IDENTIFIERS=true`, the token redacted from all output, no redirects, `https` only, a 64 MiB response cap and back-off on `429`.
 - Packaging: static binaries for macOS, Linux and Windows, a distroless Docker image for `linux/amd64` and `linux/arm64`, MCP Bundles (`.mcpb`) for Claude Desktop (whose settings include your accounts elsewhere, the company year end, showing identifiers and an optional business token), an MCP Registry entry (`io.github.mattoddie/starling-mcp`) and the documentation site at starling-mcp.mattoddie.dev.
 
-[Unreleased]: https://github.com/mattoddie/starling-mcp/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/mattoddie/starling-mcp/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/mattoddie/starling-mcp/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/mattoddie/starling-mcp/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/mattoddie/starling-mcp/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/mattoddie/starling-mcp/releases/tag/v0.1.0
