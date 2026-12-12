@@ -6,6 +6,14 @@ For starling-mcp, the "public API" is the set of tool names, their arguments, th
 
 ## [Unreleased]
 
+### Fixed
+
+- Integer arguments written as `3.0` or `1e2` are accepted again. Updated the official MCP Go SDK to 1.9.1, which fixes this regression from 1.9.0.
+
+### Security
+
+- Built with Go 1.27.5, which fixes five vulnerabilities in the standard library's `net/http`, `encoding/json` and media type parsing (GO-2026-7037, GO-2026-7038, GO-2026-7049, GO-2026-7051 and GO-2026-7052).
+
 ## [0.1.2] - 2026-12-03
 
 A maintenance release with an updated MCP Go SDK and Docker base image. starling-mcp still has 19 tools, all read-only, and 5 prompts.
