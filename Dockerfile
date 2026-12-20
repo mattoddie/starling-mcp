@@ -23,7 +23,7 @@ FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c86
 LABEL org.opencontainers.image.title="starling-mcp" \
       org.opencontainers.image.description="MCP server for Starling Bank (unofficial, read-only)" \
       org.opencontainers.image.source="https://github.com/mattoddie/starling-mcp" \
-      org.opencontainers.image.documentation="https://starling-mcp.mattoddie.dev/docs/" \
+      org.opencontainers.image.documentation="https://mcp.mattoddie.dev/starling/docs/" \
       org.opencontainers.image.licenses="MIT" \
       io.modelcontextprotocol.server.name="io.github.mattoddie/starling-mcp"
 COPY --from=build /out/starling-mcp /starling-mcp

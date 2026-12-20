@@ -198,7 +198,7 @@ Without the token the test skips with a message. Only a failure of the calls eve
 
 ## The website
 
-The site at [starling-mcp.mattoddie.dev](https://starling-mcp.mattoddie.dev) lives in `website/`. It has a hand-built landing page plus these docs rendered with Astro Starlight. It has its own `package.json`, so its dependencies never reach the server or the Docker image.
+The site at [mcp.mattoddie.dev/starling](https://mcp.mattoddie.dev/starling/) lives in `website/`. It has a hand-built landing page plus these docs rendered with Astro Starlight. It has its own `package.json`, so its dependencies never reach the server or the Docker image.
 
 The Markdown in `docs/` is the single source: the site copies it in at build time. It turns each page's first `# Heading` into the page title, drops hand-written "Contents" lists, rewrites links between `.md` files to site URLs and converts GitHub alerts (`> [!NOTE]`) to Starlight asides. So write docs as normal GitHub Markdown, start each page with a `# Title`, and link between pages with relative `.md` links.
 

@@ -16,7 +16,7 @@ make docs-check   # CI's check that the generated files match the code
 - `cmd/starling-mcp/`: the server binary
 - `internal/tools/`: the MCP tools, grouped by toolset
 - `internal/starling/`: the Starling API client (added with the first tools)
-- `docs/`: the user docs. `website/` (the site at starling-mcp.mattoddie.dev) copies them in at build time, so edit `docs/`, not the website.
+- `docs/`: the user docs. `website/` (the site at mcp.mattoddie.dev/starling) copies them in at build time, so edit `docs/`, not the website.
 
 ## Rules
 
