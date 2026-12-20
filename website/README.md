@@ -16,6 +16,7 @@ npm run build     # static site in dist/
 | `src/pages/index.astro` | The landing page (HTML, CSS and a little JS, no framework) |
 | `src/lib/tools.ts` | Reads tool and toolset counts (read and write) and prompt names from `../docs/tools.md` at build time |
 | `scripts/sync-docs.mjs` | Copies `../docs/*.md`, `CONTRIBUTING.md`, `CHANGELOG.md` and `SECURITY.md` into Starlight, runs before every `dev` and `build` |
+| `scripts/prune-sitemap.mjs` | Runs after the build and leaves the contributor pages listed in `NOINDEX` (`site.config.mjs`) out of the sitemap. `sync-docs.mjs` marks the same pages noindex |
 | `site.config.mjs` | Where the site is published: the hub's address and the `/starling` path |
 | `astro.config.mjs` | Starlight config: sidebar, logo, social links |
 | `src/styles/docs.css` | The docs theme: the landing page's vault (ink, ivory and gold, serif headings), with an ivory-paper light mode |
