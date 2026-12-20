@@ -2,8 +2,8 @@
 import starlight from "@astrojs/starlight";
 import { existsSync, readFileSync } from "node:fs";
 import { defineConfig } from "astro/config";
+import { BASE, SITE } from "./site.config.mjs";
 
-const SITE = "https://starling-mcp.mattoddie.dev";
 const GITHUB = "https://github.com/mattoddie/starling-mcp";
 const toolCount = (readFileSync(new URL("../docs/tools.md", import.meta.url), "utf8").match(/^### starling_/gm) ?? []).length;
 
@@ -16,6 +16,7 @@ const docs = (/** @type {string[]} */ ...slugs) =>
 
 export default defineConfig({
   site: SITE,
+  base: BASE,
   trailingSlash: "always",
   integrations: [
     starlight({
@@ -35,7 +36,7 @@ export default defineConfig({
           tag: "link",
           attrs: { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=Cormorant+Garamond:wght@600&family=JetBrains+Mono:wght@400;500;700&family=Libre+Franklin:wght@400;500;600;700&display=swap" },
         },
-        { tag: "meta", attrs: { property: "og:image", content: `${SITE}/og.png` } },
+        { tag: "meta", attrs: { property: "og:image", content: `${SITE}${BASE}/og.png` } },
         { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
         { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
         { tag: "meta", attrs: { property: "og:image:alt", content: "starling-mcp documentation" } },

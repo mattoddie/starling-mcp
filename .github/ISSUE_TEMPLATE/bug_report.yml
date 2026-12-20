@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! Please check [Troubleshooting](https://starling-mcp.mattoddie.dev/docs/troubleshooting/) first.
+        Thanks for reporting! Please check [Troubleshooting](https://mcp.mattoddie.dev/starling/docs/troubleshooting/) first.
         **Remove your access token, account number, sort code, IBAN, account and transaction IDs, names and address** from anything you paste.
   - type: textarea
     id: what

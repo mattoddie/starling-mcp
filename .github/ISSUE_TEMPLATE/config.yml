@@ -7,5 +7,5 @@ contact_links:
     url: https://github.com/mattoddie/starling-mcp/security/advisories/new
     about: Please report vulnerabilities privately, not as a public issue.
   - name: 📖 Documentation
-    url: https://starling-mcp.mattoddie.dev/docs/
+    url: https://mcp.mattoddie.dev/starling/docs/
     about: Setup, configuration, troubleshooting and the full tool reference.

@@ -13,9 +13,9 @@ An open-source, read-only [Model Context Protocol](https://modelcontextprotocol.
 [![Container image](https://img.shields.io/badge/ghcr.io-mattoddie%2Fstarling--mcp-2496ED?logo=docker&logoColor=white)](https://github.com/mattoddie/starling-mcp/pkgs/container/starling-mcp)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-**[starling-mcp.mattoddie.dev](https://starling-mcp.mattoddie.dev)**
+**[mcp.mattoddie.dev/starling](https://mcp.mattoddie.dev/starling/)**
 
-[Quick start](#quick-start) · [Documentation](https://starling-mcp.mattoddie.dev/docs/) · [Tool reference](docs/tools.md) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [Documentation](https://mcp.mattoddie.dev/starling/docs/) · [Tool reference](docs/tools.md) · [Contributing](CONTRIBUTING.md)
 
 <a href="https://www.youtube.com/watch?v=BbXaNKB8BQg"><img src="docs/assets/trailer.jpg" alt="Watch the starling-mcp trailer on YouTube (1:11)" width="640"></a>
 
@@ -132,7 +132,7 @@ See the **[tool reference](docs/tools.md)** for every tool and argument. Ready-m
 
 ## Documentation
 
-The docs are also published at **[starling-mcp.mattoddie.dev/docs](https://starling-mcp.mattoddie.dev/docs/)**, with search.
+The docs are also published at **[mcp.mattoddie.dev/starling/docs](https://mcp.mattoddie.dev/starling/docs/)**, with search.
 
 | | |
 |---|---|
